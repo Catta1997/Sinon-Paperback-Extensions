@@ -244,13 +244,13 @@ export class SettingsForm extends Form {
       Section(
         {
           id: "character_section",
-          header: "Character Image",
+          header: "Character and Artist Image",
         },
         [
           ToggleRow("character:images", {
-            title: "Character Images",
+            title: "Character and Artist Images",
             value: getCharacterImages(),
-            subtitle: "Search the character image",
+            subtitle: "Search the character and the artist image",
             onValueChange: Application.Selector(this as SettingsForm, "handleCharacterImages"),
           }),
           ToggleRow("fallback_toggle", {

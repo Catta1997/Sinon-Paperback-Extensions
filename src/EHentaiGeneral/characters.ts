@@ -261,8 +261,7 @@ const STAFF_MATCH_THRESHOLD = 0.8;
  */
 export async function fetchStaffImage(name: string, seriesList: string[] = []): Promise<string> {
   const cleaned = name.trim();
-  if (!cleaned) return "";
-
+  if (!cleaned || !getCharacterImages()) return "";
   const data = await anilistQuery<{ Page?: { staff?: AniListStaffNode[] } }>(STAFF_SEARCH_QUERY, {
     search: cleaned,
   });
