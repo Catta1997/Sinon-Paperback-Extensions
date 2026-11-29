@@ -12,6 +12,7 @@ import {
   getMaximumCharacters,
   getMaximumSeries,
   getStateList,
+  getThreshold,
   getTypeOptions,
   type LanguageStatus,
   normalizeLanguageSelection,
@@ -261,7 +262,7 @@ export class SettingsForm extends Form {
             onValueChange: Application.Selector(this as SettingsForm, "handleFallback"),
           }),
           StepperRow("max_character", {
-            title: "Maximum Series",
+            title: "Maximum Characters",
             value: getMaximumCharacters(),
             isDisabled: !getCharacterImages(),
             loopOver: false,
@@ -279,6 +280,18 @@ export class SettingsForm extends Form {
             minValue: 0,
             stepValue: 1,
             onValueChange: Application.Selector(this as SettingsForm, "handleMaxSeries"),
+          }),
+          StepperRow("search_threshold", {
+            title: "Search Threshold",
+            subtitle:
+              "This is the minimum similarity score (from 0 to 1) required to accept an image instead of returning no match.",
+            value: getThreshold(),
+            isDisabled: !getCharacterImages(),
+            loopOver: false,
+            maxValue: 1,
+            minValue: 0,
+            stepValue: 0.01,
+            onValueChange: Application.Selector(this as SettingsForm, "handleThreshold"),
           }),
         ],
       ),
@@ -348,6 +361,10 @@ export class SettingsForm extends Form {
 
   async handleFallback(value: boolean): Promise<void> {
     await this.updateValue(value, `_charactersFallback`);
+  }
+
+  async handleThreshold(value: number): Promise<void> {
+    await this.updateValue(value, `_searchThreshold`);
   }
 
   async onHandle(type: string, value: string): Promise<void> {

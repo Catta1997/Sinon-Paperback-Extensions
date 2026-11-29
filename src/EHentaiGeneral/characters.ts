@@ -5,10 +5,10 @@ import {
   getFallbackStatus,
   getMaximumCharacters,
   getMaximumSeries,
+  getThreshold,
 } from "./utils";
 
 const ANILIST_URL = "https://graphql.anilist.co";
-const MATCH_THRESHOLD = 0.85;
 
 // ---------------------------------------------------------------------------
 // Normalizzazione e similarità
@@ -37,7 +37,6 @@ function normalize(text: string): string {
 
 function levenshteinDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-
   for (let i = 1; i <= a.length; i++) {
     const curr = [i];
     for (let j = 1; j <= b.length; j++) {
@@ -154,7 +153,6 @@ async function fetchMediaBySeries(series: string): Promise<AniListMedia[]> {
 async function fetchUniqueMedia(seriesList: string[]): Promise<AniListMedia[]> {
   const lists = await Promise.all(seriesList.map(fetchMediaBySeries));
   const byKey = new Map<string, AniListMedia>();
-
   for (const media of lists.flat()) {
     const key = media.id
       ? String(media.id)
@@ -173,12 +171,10 @@ function buildCastIndex(media: AniListMedia): CastEntry[] {
   return (media.characters?.nodes ?? []).flatMap((char) => {
     const image = char?.image?.large;
     if (!image) return [];
-
     const names = [char.name?.full, char.name?.native, ...(char.name?.alternative ?? [])]
       .filter((n): n is string => !!n)
       .map(normalize)
       .filter(Boolean);
-
     return names.length > 0 ? [{ image, names }] : [];
   });
 }
@@ -187,7 +183,6 @@ function buildCastIndex(media: AniListMedia): CastEntry[] {
 function findImageInCast(target: string, cast: CastEntry[]): string {
   let bestScore = 0;
   let bestImage = "";
-
   for (const entry of cast) {
     for (const name of entry.names) {
       const score = similarity(target, name);
@@ -197,7 +192,7 @@ function findImageInCast(target: string, cast: CastEntry[]): string {
       }
     }
   }
-  return bestScore >= MATCH_THRESHOLD ? bestImage : "";
+  return bestScore >= getThreshold() ? bestImage : "";
 }
 
 /** Prima serie (in ordine di rilevanza) che contiene un match valido. */
@@ -219,7 +214,6 @@ export async function resolveCharactersBySeriesFirst(
 ): Promise<MangaInfoPerson[]> {
   const characters = (characterNames ?? []).map((n) => n.trim()).filter(Boolean);
   if (characters.length === 0) return [];
-
   const seriesList = Array.from(
     new Set(
       (seriesArray ?? [])
@@ -232,19 +226,15 @@ export async function resolveCharactersBySeriesFirst(
   // così le modifiche dell'utente hanno effetto subito.
   const limitsExceeded =
     characters.length > getMaximumCharacters() || seriesList.length > getMaximumSeries();
-
   if (limitsExceeded || !getCharacterImages()) {
     return characters.map((title) => ({ title, imageUrl: "" }));
   }
-
   const allowFallback = getFallbackStatus();
   const mediaList = await fetchUniqueMedia(seriesList);
   const casts = mediaList.map(buildCastIndex);
-
   return Promise.all(
     characters.map(async (title) => {
       let imageUrl = findImageInCasts(normalize(title), casts);
-
       if (!imageUrl && allowFallback) {
         imageUrl = await fetchFallbackCharacterImage(title);
       }
@@ -253,53 +243,33 @@ export async function resolveCharactersBySeriesFirst(
   );
 }
 
-const STAFF_MATCH_THRESHOLD = 0.8;
-
 /**
  * Cerca un membro dello staff per nome. Se passi `seriesList`, chi ha
  * lavorato a una di quelle serie riceve un piccolo bonus nel punteggio.
  */
-export async function fetchStaffImage(name: string, seriesList: string[] = []): Promise<string> {
+export async function fetchStaffImage(name: string): Promise<string> {
   const cleaned = name.trim();
   if (!cleaned || !getCharacterImages()) return "";
   const data = await anilistQuery<{ Page?: { staff?: AniListStaffNode[] } }>(STAFF_SEARCH_QUERY, {
     search: cleaned,
   });
-
   const target = normalize(cleaned);
-  const normalizedSeries = seriesList.map(normalize);
   let bestScore = 0;
   let bestImage = "";
-
   for (const person of data?.Page?.staff ?? []) {
     const isMangaka = (person.primaryOccupations ?? []).some((o) => o.toLowerCase() === "mangaka");
     if (!isMangaka) continue;
     const image = person.image?.large;
     if (!image) continue;
-
     const names = [person.name?.full, person.name?.native, ...(person.name?.alternative ?? [])]
       .filter((n): n is string => !!n)
       .map(normalize)
       .filter(Boolean);
-
     let score = Math.max(0, ...names.map((n) => similarity(target, n)));
-
-    if (score > 0 && normalizedSeries.length > 0) {
-      const titles = (person.staffMedia?.nodes ?? [])
-        .flatMap((m) => [m.title?.romaji, m.title?.english, m.title?.native])
-        .filter((t): t is string => !!t)
-        .map(normalize);
-
-      if (normalizedSeries.some((s) => titles.some((t) => similarity(s, t) >= 0.85))) {
-        score += 0.1;
-      }
-    }
-
     if (score > bestScore) {
       bestScore = score;
       bestImage = image;
     }
   }
-
-  return bestScore >= STAFF_MATCH_THRESHOLD ? bestImage : "";
+  return bestScore >= getThreshold() ? bestImage : "";
 }

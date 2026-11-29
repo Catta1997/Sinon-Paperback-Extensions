@@ -91,6 +91,8 @@ export const getMaximumCharacters = () =>
   (Application.getState(`_maxCharacters`) as number | undefined) ?? 50;
 export const getMaximumSeries = () =>
   (Application.getState(`_maxSeries`) as number | undefined) ?? 10;
+export const getThreshold = () =>
+  (Application.getState(`_searchThreshold`) as number | undefined) ?? 0.85;
 export const getFallbackStatus = () => getBoolState("charactersFallback");
 export const getCharacterImages = () => getBoolState("characterImages");
 
