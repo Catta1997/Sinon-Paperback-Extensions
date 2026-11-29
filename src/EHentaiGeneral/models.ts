@@ -213,3 +213,33 @@ export const filterKeys = [
   "other",
   "parody",
 ] as const;
+
+interface AniListCharacterNode {
+  name?: {
+    full?: string;
+    native?: string;
+    alternative?: string[];
+  };
+  image?: {
+    large?: string;
+  };
+}
+
+export interface AniListMedia {
+  id?: number;
+  title?: { romaji?: string; english?: string; native?: string };
+  characters?: { nodes?: AniListCharacterNode[] };
+}
+
+/** Un personaggio del cast con tutti i suoi nomi già normalizzati. */
+export interface CastEntry {
+  image: string;
+  names: string[];
+}
+
+export interface AniListStaffNode {
+  name?: { full?: string; native?: string; alternative?: string[] };
+  image?: { large?: string };
+  primaryOccupations?: string[];
+  staffMedia?: { nodes?: { title?: { romaji?: string; english?: string; native?: string } }[] };
+}

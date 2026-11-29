@@ -1,12 +1,16 @@
 import {
   capitalLetter,
+  getCharacterImages,
   getDebugMode,
   getDefLangGlobalStatus,
   getDefLangStatus,
   getDisabledCustomLang,
   getDisabledCustomTags,
   getDisabledCustomUploader,
+  getFallbackStatus,
   getLanguageOptions,
+  getMaximumCharacters,
+  getMaximumSeries,
   getStateList,
   getTypeOptions,
   type LanguageStatus,
@@ -163,7 +167,7 @@ export class SettingsForm extends Form {
         [
           ButtonRow("table_fix", {
             title: "Fix Table Issue",
-            isHidden: !tableFix.needTableFix,
+            isDisabled: !tableFix.needTableFix,
             onSelect: Application.Selector(this as SettingsForm, "handleTableFix"),
           }),
           LabelRow("table_fix_label", {
@@ -237,6 +241,47 @@ export class SettingsForm extends Form {
           }),
         ],
       ),
+      Section(
+        {
+          id: "character_section",
+          header: "Character Image",
+        },
+        [
+          ToggleRow("character:images", {
+            title: "Character Images",
+            value: getCharacterImages(),
+            subtitle: "Search the character image",
+            onValueChange: Application.Selector(this as SettingsForm, "handleCharacterImages"),
+          }),
+          ToggleRow("fallback_toggle", {
+            title: "Fallback",
+            value: getFallbackStatus(),
+            isDisabled: !getCharacterImages(),
+            subtitle: "Search the character name when its not found on any provided series",
+            onValueChange: Application.Selector(this as SettingsForm, "handleFallback"),
+          }),
+          StepperRow("max_character", {
+            title: "Maximum Series",
+            value: getMaximumCharacters(),
+            isDisabled: !getCharacterImages(),
+            loopOver: false,
+            maxValue: 50,
+            minValue: 0,
+            stepValue: 1,
+            onValueChange: Application.Selector(this as SettingsForm, "handleMaxCharacters"),
+          }),
+          StepperRow("max_seriesr", {
+            title: "Maximum Series",
+            value: getMaximumSeries(),
+            isDisabled: !getCharacterImages(),
+            loopOver: false,
+            maxValue: 20,
+            minValue: 0,
+            stepValue: 1,
+            onValueChange: Application.Selector(this as SettingsForm, "handleMaxSeries"),
+          }),
+        ],
+      ),
     ];
   }
 
@@ -287,6 +332,22 @@ export class SettingsForm extends Form {
 
   async handleDefLangStatusChange(value: LanguageStatus): Promise<void> {
     await this.updateValue(normalizeLanguageSelection(getDefLangStatus(), value), "_languages");
+  }
+
+  async handleCharacterImages(value: boolean): Promise<void> {
+    await this.updateValue(value, `_characterImages`);
+  }
+
+  async handleMaxCharacters(value: number): Promise<void> {
+    await this.updateValue(value, `_maxCharacters`);
+  }
+
+  async handleMaxSeries(value: number): Promise<void> {
+    await this.updateValue(value, `_maxSeries`);
+  }
+
+  async handleFallback(value: boolean): Promise<void> {
+    await this.updateValue(value, `_charactersFallback`);
   }
 
   async onHandle(type: string, value: string): Promise<void> {

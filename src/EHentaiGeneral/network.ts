@@ -45,6 +45,9 @@ export class MainInterceptor extends PaperbackInterceptor {
     }
   }
   override async interceptRequest(request: Request): Promise<Request> {
+    if (request.url.includes("graphql.anilist.co")) {
+      return request;
+    }
     if (Application.filterAdultTitles || Application.filterMatureTitles) {
       throw new Error("Content of this extension are hidden. Check Paperback content settings");
     }
@@ -70,8 +73,8 @@ export class MainInterceptor extends PaperbackInterceptor {
       };
     }
     request.headers = {
-      "user-agent": await Application.getDefaultUserAgent(),
       ...request.headers,
+      "user-agent": await Application.getDefaultUserAgent(),
     };
     return request;
   }
@@ -111,9 +114,13 @@ export class MainInterceptor extends PaperbackInterceptor {
 
 export class ImageURLInterceptor extends PaperbackInterceptor {
   override async interceptRequest(request: Request): Promise<Request> {
+    if (request.url.includes("graphql.anilist.co")) {
+      return request;
+    }
     request.headers = {
       "user-agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:154.0) Gecko/20100101 Firefox/154.0",
+      ...request.headers,
     };
     return request;
   }

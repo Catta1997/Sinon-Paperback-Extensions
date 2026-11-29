@@ -26,6 +26,7 @@ import {
 import { BASE_URL, network } from "./main";
 import { galleryIdFromUrl, galleryUrl } from "./network";
 import type { GalleryInfo, MangaElement } from "./models";
+import { fetchStaffImage, resolveCharactersBySeriesFirst } from "./characters";
 
 export class Parser {
   private parseTitle(str: string): string {
@@ -300,8 +301,9 @@ export class Parser {
     this.warnIfEmpty(tagList.length, "Tag list (#taglist) not found", { mangaID });
     const tagRows = tagList.find("tr");
     this.warnIfEmpty(tagRows.length, "No tag rows found", { mangaID });
-    const characters: MangaInfoPerson[] = [];
-    const artists: MangaInfoPerson[] = [];
+    const characterNames: string[] = [];
+    let artists: MangaInfoPerson[] = [];
+    let series: string[] = [];
     tagRows.each((_, el) => {
       const row = $(el);
       const categoryText = row.find("td.tc").text().trim();
@@ -345,10 +347,9 @@ export class Parser {
         tags.forEach((t) => {
           const parts = t.id?.split("ta_character:");
           const normId = parts && parts.length > 1 ? parts[1].replaceAll("_", " ") : "";
-          characters.push({
-            imageUrl: "",
-            title: capitalLetter(normId),
-          });
+          if (normId) {
+            characterNames.push(capitalLetter(normId));
+          }
         });
       }
       if (category === "artist") {
@@ -361,7 +362,24 @@ export class Parser {
           });
         });
       }
+      if (category === "parody") {
+        tags.forEach((t) => {
+          const parts = t.id?.split("ta_parody:");
+          const normId = parts && parts.length > 1 ? parts[1].replaceAll("_", " ") : "";
+          series.push(capitalLetter(normId));
+        });
+      }
     });
+    const characters: MangaInfoPerson[] = await resolveCharactersBySeriesFirst(
+      characterNames,
+      series,
+    );
+    artists = await Promise.all(
+      artists.map(async (a) => ({
+        title: a.title,
+        imageUrl: await fetchStaffImage(a.title),
+      })),
+    );
     this.warnIfEmpty(artist, "Artist not found", { mangaID });
     this.warnIfEmpty(languages.length, "No languages found", { mangaID });
     const style = $("#gd1 > div").attr("style") ?? "";
@@ -400,10 +418,10 @@ export class Parser {
       tagGroups: tagSectionList,
       extras: staffSection,
       additionalInfo: {
-        Title: primaryTitle.split("| ")[1] ?? "",
-        Pages: additionalMangaInfo.length.pages.toString(),
-        Language: languages.join(" | "),
-        Uploaded: additionalMangaInfo.posted,
+        "#title": primaryTitle.split("| ")[1] ?? "",
+        "#pages": additionalMangaInfo.length.pages.toString(),
+        "#language": languages.join(" | "),
+        "#upload": additionalMangaInfo.posted,
         Favorite: additionalMangaInfo.favs.text.replaceAll("times", ""),
       },
       shareUrl: galleryUrl(mangaID),
@@ -488,10 +506,10 @@ export class Parser {
       extras: staffSection,
       tagGroups: tagSectionList,
       additionalInfo: {
-        Title: primaryTitle.split("| ")[1] ?? "",
-        Pages: (parseInt(item.pages.replaceAll(",", ""), 10) || 0).toString(), // "25 pages" -> "25"
-        Language: item.lang,
-        Uploaded: item.date,
+        "#title": primaryTitle.split("| ")[1] ?? "",
+        "#page": (parseInt(item.pages.replaceAll(",", ""), 10) || 0).toString(),
+        "#language": item.lang,
+        "#upload": item.date,
       },
       shareUrl: galleryUrl(mangaId),
     };
@@ -503,14 +521,14 @@ export class Parser {
     return [
       {
         chapterId: sourceManga.mangaId,
-        title: info?.Title ?? undefined,
+        title: info?.["#title"] ?? undefined,
         sourceManga: sourceManga,
         chapNum: 1,
         volume: 0,
-        langCode: info?.Language ?? "",
-        publishDate: new Date(info?.Uploaded ? info.Uploaded.replaceAll(" ", "T") : ""),
-        version: info?.Pages ? `${info?.Pages} Pages` : "",
-        additionalInfo: { Pages: info?.Pages ?? "0" },
+        langCode: info?.["#language"] ?? "",
+        publishDate: new Date(info?.["#upload"] ? info["#upload"].replaceAll(" ", "T") : ""),
+        version: info?.["#pages"] ? `${info["#pages"]} pages` : "",
+        additionalInfo: { "#pages": info?.["#pages"] ?? "0" },
       },
     ];
   }
@@ -611,7 +629,7 @@ export class Parser {
   }
 
   async scrapeAllChapterPagesList(chapter: Chapter) {
-    const totalImages = Number(chapter?.additionalInfo?.Pages ?? "0");
+    const totalImages = Number(chapter?.additionalInfo?.["#pages"] ?? "0");
     if (totalImages === 0) return [];
 
     // The first gallery page is downloaded only once: it also tells how many thumbnails each page has
