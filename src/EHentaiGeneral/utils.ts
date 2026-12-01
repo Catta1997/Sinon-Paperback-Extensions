@@ -87,10 +87,6 @@ export const getDisabledCustomUploader = () => getBoolState("custom_upl");
 export const getDisabledCustomTags = () => getBoolState("custom_tags");
 export const getDebugMode = () => getBoolState("debug");
 export const getHideEmptyFav = () => getBoolState("emptyFav");
-export const getMaximumCharacters = () =>
-  (Application.getState(`_maxCharacters`) as number | undefined) ?? 50;
-export const getMaximumSeries = () =>
-  (Application.getState(`_maxSeries`) as number | undefined) ?? 10;
 export const getThreshold = () =>
   (Application.getState(`_searchThreshold`) as number | undefined) ?? 0.85;
 export const getFallbackStatus = () => getBoolState("charactersFallback");

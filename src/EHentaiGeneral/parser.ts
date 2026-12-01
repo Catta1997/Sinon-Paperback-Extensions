@@ -23,10 +23,14 @@ import {
   type SearchMetadata,
   tableFix,
 } from "./utils";
-import { BASE_URL, network } from "./main";
+import { BASE_URL, network, parser } from "./main";
 import { galleryIdFromUrl, galleryUrl } from "./network";
 import type { GalleryInfo, MangaElement } from "./models";
-import { fetchStaffImage, resolveCharactersBySeriesFirst } from "./characters";
+import {
+  fetchStaffImage,
+  getSeriesPicture,
+  resolveCharactersBySeriesFirst,
+} from "./characterResolver";
 
 export class Parser {
   private parseTitle(str: string): string {
@@ -158,18 +162,18 @@ export class Parser {
         const { lang, tags, fullTags } = this.parseRowTags($, container);
 
         results.push({
-          title,
-          image,
-          url,
-          lang,
-          artist,
+          title: title,
+          image: image,
+          url: url,
+          lang: lang,
+          artist: artist,
           subtitle: capitalLetter([lang, artist].filter(Boolean).join(" | ")),
-          pages,
-          category,
-          date,
+          pages: pages,
+          category: category,
+          date: date,
           rating: this.parseRating(container),
-          tags,
-          fullTags,
+          tags: tags,
+          fullTags: fullTags,
         });
       });
     debugPrint(`[Parser] parseTable() found ${results.length} results`);
@@ -274,7 +278,7 @@ export class Parser {
     }
   }
 
-  async parseMangaDetail(mangaID: string): Promise<any> {
+  async parseMangaDetail(mangaID: string): Promise<SourceManga> {
     const html = await network.mangaDetailRequest(mangaID);
     if (!html || !html.trim()) {
       debugPrint("[Parser] Manga detail returned empty HTML", {
@@ -366,7 +370,9 @@ export class Parser {
         tags.forEach((t) => {
           const parts = t.id?.split("ta_parody:");
           const normId = parts && parts.length > 1 ? parts[1].replaceAll("_", " ") : "";
-          series.push(capitalLetter(normId));
+          if (normId.toLowerCase() !== "original") {
+            series.push(capitalLetter(normId));
+          }
         });
       }
     });
@@ -374,6 +380,7 @@ export class Parser {
       characterNames,
       series,
     );
+    const parody: MangaInfoPerson[] = await getSeriesPicture(series);
     artists = await Promise.all(
       artists.map(async (a) => ({
         title: a.title,
@@ -406,6 +413,12 @@ export class Parser {
         title: "Artists",
         items: artists.map((c) => ({ id: c.title, staff: c })),
       },
+      {
+        type: "staff",
+        id: "parody",
+        title: "Parody",
+        items: parody.map((c) => ({ id: c.title, staff: c })),
+      },
     ];
     const info: MangaInfo = {
       thumbnailUrl: imageUrl,
@@ -423,6 +436,7 @@ export class Parser {
         "#language": languages.join(" | "),
         "#upload": additionalMangaInfo.posted,
         Favorite: additionalMangaInfo.favs.text.replaceAll("times", ""),
+        Votes: additionalMangaInfo.rating.votes.toString(),
       },
       shareUrl: galleryUrl(mangaID),
     };
@@ -526,7 +540,9 @@ export class Parser {
         chapNum: 1,
         volume: 0,
         langCode: info?.["#language"] ?? "",
-        publishDate: new Date(info?.["#upload"] ? info["#upload"].replaceAll(" ", "T") : ""),
+        publishDate: info?.["#upload"]
+          ? new Date(info["#upload"].replaceAll(" ", "T"))
+          : new Date(),
         version: info?.["#pages"] ? `${info["#pages"]} pages` : "",
         additionalInfo: { "#pages": info?.["#pages"] ?? "0" },
       },
@@ -534,7 +550,15 @@ export class Parser {
   }
 
   async scrapeAllChapterPages(chapter: Chapter) {
-    const images = await this.scrapeAllChapterPagesList(chapter);
+    let pages = chapter.additionalInfo?.["#pages"];
+    if (!pages || pages === "0") {
+      let manga = await this.parseMangaDetail(chapter.sourceManga.mangaId);
+      if (manga.mangaInfo.additionalInfo?.["#pages"]) {
+        pages = manga.mangaInfo.additionalInfo["#pages"];
+      }
+    }
+    const totalImages = Number(pages) || 0;
+    const images = await this.scrapeAllChapterPagesList(chapter.chapterId, totalImages);
     return {
       id: chapter.chapterId,
       mangaId: chapter.chapterId,
@@ -592,8 +616,10 @@ export class Parser {
     this.warnIfEmpty(lengthPages, "Gallery length/pages not found", { posted });
     this.warnIfEmpty(favsText, "Favorite count not found", { posted });
     const ratingText = $("#rating_label").text().replace("Average:", "").replaceAll(".", "").trim();
+    const ratingVotesText = $("#rating_count").text().trim();
     this.warnIfEmpty(ratingText, "Rating text (#rating_label) not found");
     const ratingAverage = parseFloat(ratingText);
+    const ratingVotes = parseInt(ratingVotesText);
     if (Number.isNaN(ratingAverage)) {
       debugPrint("[Parser] Rating could not be parsed", {
         ratingText,
@@ -613,6 +639,7 @@ export class Parser {
       },
       rating: {
         average: Number.isNaN(ratingAverage) ? 0 : ratingAverage,
+        votes: Number.isNaN(ratingVotes) ? 0 : ratingVotes,
       },
       synopsis: synopsis,
     };
@@ -628,33 +655,21 @@ export class Parser {
     return urls;
   }
 
-  async scrapeAllChapterPagesList(chapter: Chapter) {
-    const totalImages = Number(chapter?.additionalInfo?.["#pages"] ?? "0");
+  async scrapeAllChapterPagesList(chapterId: string, totalImages: number) {
     if (totalImages === 0) return [];
 
     // The first gallery page is downloaded only once: it also tells how many thumbnails each page has
-    const firstPage = this.getPageLinks(
-      cheerio.load(await network.mangaDetailRequest(chapter.chapterId)),
-    );
+    const firstPage = this.getPageLinks(cheerio.load(await network.mangaDetailRequest(chapterId)));
     const imagesPerPage = firstPage.length;
-    debugPrint(`[Parser] Chapter has ${imagesPerPage} thumbnails per page`, {
-      chapterId: chapter.chapterId,
-      additionalInfo: chapter.additionalInfo,
-    });
     if (imagesPerPage === 0) {
       debugPrint("[Parser] No pages found in the first gallery page, scraping error");
       return [];
     }
     const totalPages = Math.ceil(totalImages / imagesPerPage);
-    debugPrint(`[Parser] Chapter has ${totalImages} images and ${totalPages} pages`, {
-      chapterId: chapter.chapterId,
-      additionalInfo: chapter.additionalInfo,
-    });
-
     // pages 1, 2, 3... (page 0 is already done)
     const otherPages = await Promise.all(
       Array.from({ length: totalPages - 1 }, async (_, i) => {
-        const url = `${galleryUrl(chapter.chapterId)}?p=${i + 1}`;
+        const url = `${galleryUrl(chapterId)}?p=${i + 1}`;
         return this.getPageLinks(cheerio.load(await network.fetchHtml(url)));
       }),
     );

@@ -188,6 +188,7 @@ export interface GalleryInfo {
   };
   rating: {
     average: number;
+    votes: number;
   };
   synopsis: string;
 }
@@ -228,6 +229,7 @@ interface AniListCharacterNode {
 export interface AniListMedia {
   id?: number;
   title?: { romaji?: string; english?: string; native?: string };
+  coverImage: { large: string };
   characters?: { nodes?: AniListCharacterNode[] };
 }
 
@@ -241,5 +243,16 @@ export interface AniListStaffNode {
   name?: { full?: string; native?: string; alternative?: string[] };
   image?: { large?: string };
   primaryOccupations?: string[];
-  staffMedia?: { nodes?: { title?: { romaji?: string; english?: string; native?: string } }[] };
+}
+
+/** Something that has an image and one or more (normalized) names to match against. */
+export interface Entry {
+  image: string;
+  names: string[];
+}
+
+export interface Match {
+  image: string;
+  score: number;
+  matchedName: string;
 }

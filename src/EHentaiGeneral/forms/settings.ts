@@ -9,8 +9,6 @@ import {
   getDisabledCustomUploader,
   getFallbackStatus,
   getLanguageOptions,
-  getMaximumCharacters,
-  getMaximumSeries,
   getStateList,
   getThreshold,
   getTypeOptions,
@@ -245,46 +243,27 @@ export class SettingsForm extends Form {
       Section(
         {
           id: "character_section",
-          header: "Character and Artist Image",
+          header: "Character, Series and Artist Image",
+          footer: "All images are provided by AniList",
         },
         [
           ToggleRow("character:images", {
             title: "Character and Artist Images",
             value: getCharacterImages(),
-            subtitle: "Search the character and the artist image",
+            subtitle: "Fetch the character, the serie and the artist image",
             onValueChange: Application.Selector(this as SettingsForm, "handleCharacterImages"),
           }),
           ToggleRow("fallback_toggle", {
             title: "Fallback",
             value: getFallbackStatus(),
             isDisabled: !getCharacterImages(),
-            subtitle: "Search the character name when its not found on any provided series",
+            subtitle: "Search only for the character's name when it is not found in any of the provided series.",
             onValueChange: Application.Selector(this as SettingsForm, "handleFallback"),
-          }),
-          StepperRow("max_character", {
-            title: "Maximum Characters",
-            value: getMaximumCharacters(),
-            isDisabled: !getCharacterImages(),
-            loopOver: false,
-            maxValue: 50,
-            minValue: 0,
-            stepValue: 1,
-            onValueChange: Application.Selector(this as SettingsForm, "handleMaxCharacters"),
-          }),
-          StepperRow("max_seriesr", {
-            title: "Maximum Series",
-            value: getMaximumSeries(),
-            isDisabled: !getCharacterImages(),
-            loopOver: false,
-            maxValue: 20,
-            minValue: 0,
-            stepValue: 1,
-            onValueChange: Application.Selector(this as SettingsForm, "handleMaxSeries"),
           }),
           StepperRow("search_threshold", {
             title: "Search Threshold",
             subtitle:
-              "This is the minimum similarity score (from 0 to 1) required to accept an image instead of returning no match.",
+              "This is the minimum similarity score with the name on AniList required for an image to be accepted.",
             value: getThreshold(),
             isDisabled: !getCharacterImages(),
             loopOver: false,
@@ -349,14 +328,6 @@ export class SettingsForm extends Form {
 
   async handleCharacterImages(value: boolean): Promise<void> {
     await this.updateValue(value, `_characterImages`);
-  }
-
-  async handleMaxCharacters(value: number): Promise<void> {
-    await this.updateValue(value, `_maxCharacters`);
-  }
-
-  async handleMaxSeries(value: number): Promise<void> {
-    await this.updateValue(value, `_maxSeries`);
   }
 
   async handleFallback(value: boolean): Promise<void> {
