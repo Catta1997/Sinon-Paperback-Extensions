@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-01T07:54:14.945Z",
+  "buildTime": "2026-12-01T10:57:32.052Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -39,7 +39,7 @@
     {
       "name": "EHentai",
       "description": "Extension that pulls content from EHentai.org",
-      "version": "1.4.6",
+      "version": "1.4.7",
       "icon": "icon.png",
       "contentRating": "ADULT",
       "capabilities": [
@@ -61,7 +61,7 @@
     {
       "name": "ExHentai",
       "description": "Extension that pulls content from ExHentai.org\nRequire a login to work",
-      "version": "1.4.6",
+      "version": "1.4.7",
       "icon": "icon.png",
       "contentRating": "ADULT",
       "capabilities": [
