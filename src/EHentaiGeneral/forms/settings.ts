@@ -257,7 +257,8 @@ export class SettingsForm extends Form {
             title: "Fallback",
             value: getFallbackStatus(),
             isDisabled: !getCharacterImages(),
-            subtitle: "Search only for the character's name when it is not found in any of the provided series.",
+            subtitle:
+              "Search only for the character's name when it is not found in any of the provided series.",
             onValueChange: Application.Selector(this as SettingsForm, "handleFallback"),
           }),
           StepperRow("search_threshold", {

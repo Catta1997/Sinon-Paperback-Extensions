@@ -27,7 +27,13 @@ import {
   LogInManager,
 } from "./network";
 import { Parser } from "./parser";
-import { debugPrint, getDefaultMetadata, type Metadata, type SearchMetadata } from "./utils";
+import {
+  clearGalleryCache,
+  debugPrint,
+  getDefaultMetadata,
+  type Metadata,
+  type SearchMetadata,
+} from "./utils";
 import { basePbConfig } from "./config";
 import { SectionsOrder } from "paperback-sections";
 import { discoverSection } from "./models";
@@ -104,6 +110,7 @@ export class EHentaiGeneralExtension implements ExtensionImpl<typeof basePbConfi
   }
 
   getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+    clearGalleryCache();
     return parser.scrapeAllChapterPages(chapter);
   }
 

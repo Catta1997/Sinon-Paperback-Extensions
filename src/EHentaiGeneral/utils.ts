@@ -115,3 +115,9 @@ export function debugPrint(...data: any[]) {
     console.log(data);
   }
 }
+
+export const galleryCache = new Map<string, Promise<string[]>>();
+
+export function clearGalleryCache() {
+  galleryCache.clear();
+}

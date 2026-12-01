@@ -11,6 +11,7 @@ import {
 import * as cheerio from "cheerio";
 import {
   debugPrint,
+  galleryCache,
   getDefLangGlobalStatus,
   getDisabledCustomLang,
   getDisabledCustomTags,
@@ -19,7 +20,7 @@ import {
   type SearchMetadata,
 } from "./utils";
 import { filterKeys } from "./models";
-import { BASE_URL, loginManager, REQUIRE_LOGIN } from "./main";
+import { BASE_URL, loginManager, network, REQUIRE_LOGIN } from "./main";
 
 /** Prefix shared by every gallery URL (`${BASE_URL}/g/`). */
 const galleryPrefix = () => `${BASE_URL}/g/`;
@@ -113,9 +114,25 @@ export class MainInterceptor extends PaperbackInterceptor {
 }
 
 export class ImageURLInterceptor extends PaperbackInterceptor {
+  private parseFakeLink(rawUrl: string): { baseUrl: string; p: number; i: number } | null {
+    const q = new URL(rawUrl).queryItems;
+    if (!q) return null;
+    const first = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v);
+    const p = first(q.p);
+    const i = first(q.i);
+    if (p === undefined || i === undefined) return null; // richiede entrambi
+    return { baseUrl: rawUrl.split("?")[0], p: Number(p), i: Number(i) };
+  }
   override async interceptRequest(request: Request): Promise<Request> {
     if (request.url.includes("graphql.anilist.co")) {
       return request;
+    }
+
+    const fake = this.parseFakeLink(request.url);
+    if (fake) {
+      const links = await getGalleryLinks(fake.baseUrl, fake.p);
+      const real = links[fake.i];
+      if (real) request.url = real; // -> /s/token/gid-n
     }
     request.headers = {
       "user-agent":
@@ -365,4 +382,44 @@ export class LogInManager {
     Application.setSecureState(undefined, `${BASE_URL}_username`);
     Application.invalidateDiscoverSections();
   }
+}
+
+export function getGalleryLinks(baseUrl: string, p: number): Promise<string[]> {
+  const key = `${baseUrl}:${p}`;
+  let cached = galleryCache.get(key);
+  if (!cached) {
+    cached = network
+      .fetchHtml(`${baseUrl}?p=${p}`)
+      .then((html) => extractGalleryPage(cheerio.load(html)).links)
+      .catch((e) => {
+        galleryCache.delete(key); // non cachare gli errori
+        throw e;
+      });
+    galleryCache.set(key, cached);
+  }
+  return cached;
+}
+
+export function primeGalleryCache(baseUrl: string, p: number, links: string[]) {
+  galleryCache.set(`${baseUrl}:${p}`, Promise.resolve(links));
+}
+
+export function extractGalleryPage($: cheerio.CheerioAPI): {
+  totalImages: number;
+  links: string[];
+} {
+  let totalImages = 0;
+  $("#gdd .gdt1").each((_, el) => {
+    if ($(el).text().trim() === "Length:") {
+      totalImages = parseInt($(el).next(".gdt2").text().trim(), 10) || 0;
+    }
+  });
+
+  const links: string[] = [];
+  $("#gdt a").each((_, el) => {
+    const href = $(el).attr("href");
+    if (href) links.push(href);
+  });
+
+  return { totalImages, links };
 }
