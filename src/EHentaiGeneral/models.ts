@@ -233,12 +233,6 @@ export interface AniListMedia {
   characters?: { nodes?: AniListCharacterNode[] };
 }
 
-/** Un personaggio del cast con tutti i suoi nomi già normalizzati. */
-export interface CastEntry {
-  image: string;
-  names: string[];
-}
-
 export interface AniListStaffNode {
   name?: { full?: string; native?: string; alternative?: string[] };
   image?: { large?: string };
@@ -256,3 +250,9 @@ export interface Match {
   score: number;
   matchedName: string;
 }
+
+export type RelatedGallery = {
+  mangaId: string;
+  title: string;
+  date?: string;
+};

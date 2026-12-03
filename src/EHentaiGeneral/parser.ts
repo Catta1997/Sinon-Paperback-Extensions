@@ -12,6 +12,9 @@ import {
   type SourceManga,
   type Tag,
   type TagSection,
+  type MangaInfoRelationSection,
+  type MangaInfoRelationItem,
+  type MangaInfoExtra,
 } from "@paperback/types";
 import * as cheerio from "cheerio";
 import {
@@ -26,11 +29,12 @@ import {
 } from "./utils";
 import { BASE_URL, network } from "./main";
 import { extractGalleryPage, galleryIdFromUrl, galleryUrl, primeGalleryCache } from "./network";
-import type { GalleryInfo, MangaElement } from "./models";
+import type { GalleryInfo, MangaElement, RelatedGallery } from "./models";
 import {
   fetchStaffImage,
   getSeriesPicture,
   resolveCharactersBySeriesFirst,
+  resolveSeriesAndCharacters,
 } from "./characterResolver";
 
 export class Parser {
@@ -64,7 +68,7 @@ export class Parser {
     return /next=([^&]+)/.exec($("#unext").attr("href") ?? "")?.[1];
   }
 
-  /** Text of the first `div` next to the `td.tc` cell labelled `label` (e.g. "artist:"). */
+  /** Text of the first `div` next to the `td.tc` cell labeled `label` (e.g. "artist:"). */
   private findTagRowValue(
     $: cheerio.CheerioAPI,
     scope: cheerio.Cheerio<any>,
@@ -221,7 +225,9 @@ export class Parser {
   }
 
   async parseWatched(metadata: Metadata) {
-    await network.fetchHtml(`${BASE_URL}/mytags`);
+    if (!metadata?.page) {
+      await network.fetchHtml(`${BASE_URL}/mytags`);
+    }
     const html = await network.getSection("watched", metadata);
     return this.parseDiscover(html, "watched");
   }
@@ -279,7 +285,7 @@ export class Parser {
     }
   }
 
-  async parseMangaDetail(mangaID: string): Promise<SourceManga> {
+  async parseMangaDetail(mangaID: string, fetchRelated: boolean = true): Promise<SourceManga> {
     const html = await network.mangaDetailRequest(mangaID);
     if (!html || !html.trim()) {
       debugPrint("[Parser] Manga detail returned empty HTML", {
@@ -287,6 +293,38 @@ export class Parser {
       });
     }
     const $ = cheerio.load(html);
+    const relationElements: MangaInfoRelationItem[] = [];
+    if (fetchRelated) {
+      const { parent, newer } = this.parseRelatedGalleries($);
+      if (parent) {
+        const parentManga = await this.parseMangaDetail(parent.mangaId, false);
+        relationElements.push({
+          id: parentManga.mangaId,
+          imageUrl: parentManga.mangaInfo.thumbnailUrl,
+          title: parentManga.mangaInfo.primaryTitle,
+          subtitle: "Parent",
+        });
+      }
+      if (newer) {
+        for (const item of newer) {
+          const parentManga = await this.parseMangaDetail(item.mangaId, false);
+          relationElements.push({
+            id: parentManga.mangaId,
+            imageUrl: parentManga.mangaInfo.thumbnailUrl,
+            title: parentManga.mangaInfo.primaryTitle,
+            subtitle: "Newer",
+          });
+        }
+      }
+    }
+    const relations: MangaInfoRelationSection[] = [
+      {
+        type: "relation",
+        id: "versions",
+        title: "Versions",
+        items: relationElements,
+      },
+    ];
     const additionalMangaInfo = this.parseGalleryInfo($);
     const tagSectionList: TagSection[] = [];
     const languages: string[] = [];
@@ -309,6 +347,7 @@ export class Parser {
     const characterNames: string[] = [];
     let artists: MangaInfoPerson[] = [];
     let series: string[] = [];
+    let webtoon: boolean = false;
     tagRows.each((_, el) => {
       const row = $(el);
       const categoryText = row.find("td.tc").text().trim();
@@ -320,6 +359,9 @@ export class Parser {
         const tagTitle = capitalLetter($(a).text().trim().replaceAll(/\s+/g, " "));
         this.warnIfEmpty(tagId, "Tag found without ID", { mangaID, category, tagTitle });
         this.warnIfEmpty(tagTitle, "Tag found without title", { mangaID, category, tagId });
+        if (tagTitle.toLowerCase() === "webtoon") {
+          webtoon = true;
+        }
         const tag: Tag = {
           id: tagId,
           title: tagTitle,
@@ -377,17 +419,12 @@ export class Parser {
         });
       }
     });
-    const characters: MangaInfoPerson[] = await resolveCharactersBySeriesFirst(
-      characterNames,
-      series,
-    );
-    const parody: MangaInfoPerson[] = await getSeriesPicture(series);
-    artists = await Promise.all(
-      artists.map(async (a) => ({
-        title: a.title,
-        imageUrl: await fetchStaffImage(a.title),
-      })),
-    );
+    const [{ series: parody, characters }, artistsWithImages] = await Promise.all([
+      resolveSeriesAndCharacters(characterNames, series),
+      Promise.all(
+        artists.map(async (a) => ({ title: a.title, imageUrl: await fetchStaffImage(a.title) })),
+      ),
+    ]);
     this.warnIfEmpty(artist, "Artist not found", { mangaID });
     this.warnIfEmpty(languages.length, "No languages found", { mangaID });
     const style = $("#gd1 > div").attr("style") ?? "";
@@ -412,7 +449,7 @@ export class Parser {
         type: "staff",
         id: "artist",
         title: "Artists",
-        items: artists.map((c) => ({ id: c.title, staff: c })),
+        items: artistsWithImages.map((c) => ({ id: c.title, staff: c })),
       },
       {
         type: "staff",
@@ -427,10 +464,11 @@ export class Parser {
       artist: capitalLetter(artist),
       rating: additionalMangaInfo.rating.average / 500,
       secondaryTitles: [secondaryParsedTitle],
-      primaryTitle,
+      primaryTitle: primaryTitle,
       contentRating: ContentRating.ADULT,
       tagGroups: tagSectionList,
-      extras: staffSection,
+      extras: [...staffSection, ...relations],
+      isWebtoon: webtoon,
       additionalInfo: {
         "#title": primaryTitle.split("| ")[1] ?? "",
         "#pages": additionalMangaInfo.length.pages.toString(),
@@ -637,24 +675,6 @@ export class Parser {
     };
   }
 
-  // Links of the pages (/s/...) shown in a gallery page
-  private getPageLinks($: cheerio.CheerioAPI): { totalImages: number; links: string[] } {
-    const urls: string[] = [];
-    let totalImages = 0;
-    $("#gdd .gdt1").each((_, el) => {
-      const label = $(el).text().trim();
-      const value = $(el).next(".gdt2").text().trim();
-      if (label === "Length:") {
-        totalImages = parseInt(value, 10) || 0;
-      }
-    });
-    $("#gdt a").each((_, el) => {
-      const href = $(el).attr("href");
-      if (href) urls.push(href);
-    });
-    return { totalImages: totalImages, links: urls };
-  }
-
   async scrapeAllChapterPagesList(chapterId: string) {
     const baseUrl = galleryUrl(chapterId);
     const first = extractGalleryPage(cheerio.load(await network.mangaDetailRequest(chapterId)));
@@ -699,5 +719,37 @@ export class Parser {
     const [date, time] = input.split(" ");
     const [year, month, day] = date.split("-");
     return `${day}/${month}/${year} ${time}`;
+  }
+
+  idFromGalleryHref = (href?: string): string | undefined =>
+    href?.match(/\/g\/(\d+\/[0-9a-f]+)/)?.[1];
+
+  private parseRelatedGalleries($: cheerio.CheerioAPI): {
+    parent?: RelatedGallery;
+    newer: RelatedGallery[];
+  } {
+    // Parent: riga della tabella #gdd (dentro #gd3)
+    let parent: RelatedGallery | undefined;
+    $("#gdd .gdt1").each((_, el) => {
+      if ($(el).text().trim() !== "Parent:") return;
+      const a = $(el).next(".gdt2").find("a").first(); // se è "None" non c'è nessun link
+      const mangaId = this.idFromGalleryHref(a.attr("href"));
+      if (mangaId) parent = { mangaId, title: a.text().trim() };
+    });
+
+    // Newer versions: blocco #gnd, un <a> per versione seguito da ", added <data>"
+    const newer: RelatedGallery[] = [];
+    $("#gnd a").each((_, el) => {
+      const mangaId = this.idFromGalleryHref($(el).attr("href"));
+      if (!mangaId) return;
+      const after = el.next; // nodo di testo subito dopo il link
+      const date =
+        after?.type === "text"
+          ? /added\s+(.+?)\s*$/.exec((after as any).data ?? "")?.[1]
+          : undefined;
+      newer.push({ mangaId, title: $(el).text().trim(), date });
+    });
+
+    return { parent, newer };
   }
 }

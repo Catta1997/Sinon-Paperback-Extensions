@@ -16,6 +16,8 @@ import {
   type ManagedCollectionChange,
   type ManagedCollectionChangeFailure,
   type ManagedCollectionItems,
+  type Cookie,
+  CookieStorageInterceptor,
 } from "@paperback/types";
 import EHentaiAdvancedSearchForm from "./forms/search";
 import { SettingsForm } from "./forms/settings";
