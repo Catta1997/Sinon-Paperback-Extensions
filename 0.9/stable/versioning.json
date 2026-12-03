@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-01T10:57:32.052Z",
+  "buildTime": "2026-12-03T18:38:15.821Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -12,13 +12,14 @@
     {
       "name": "BlueSolo",
       "description": "Extension that pulls manga from BlueSolo.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "fr",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
@@ -83,13 +84,14 @@
     {
       "name": "FMTeam",
       "description": "Extension that pulls manga from FMTeam.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "fr",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
@@ -110,13 +112,14 @@
     {
       "name": "GTOTheGreatSite",
       "description": "Extension that pulls manga from GTOTheGreatSite.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
@@ -137,13 +140,14 @@
     {
       "name": "HNI-scantrad",
       "description": "Extension that pulls manga from HNI-scantrad.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "en",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [],
       "developers": [
@@ -158,13 +162,14 @@
     {
       "name": "HastaTeam",
       "description": "Extension that pulls manga from HastaTeam.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
@@ -185,13 +190,14 @@
     {
       "name": "HastaTeamDDT",
       "description": "Extension that pulls manga from HastaTeamDDT.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
@@ -233,13 +239,14 @@
     {
       "name": "LupiTeam",
       "description": "Extension that pulls manga from LupiTeam.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
@@ -332,13 +339,14 @@
     {
       "name": "PhoenixScans",
       "description": "Extension that pulls manga from PhoenixScans.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
@@ -379,13 +387,14 @@
     {
       "name": "TuttoAnimeManga",
       "description": "Extension that pulls manga from TuttoAnimeManga.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
         1,
         4,
-        64
+        64,
+        16
       ],
       "badges": [
         {
