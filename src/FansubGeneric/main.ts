@@ -1,16 +1,19 @@
 import {
   BasicRateLimiter,
+  CookieStorageInterceptor,
+  ContentRating,
+  DiscoverSectionType,
   type Chapter,
   type ChapterDetails,
-  ContentRating,
+  type Cookie,
   type DiscoverSection,
   type DiscoverSectionItem,
-  DiscoverSectionType,
+  type ExtensionImpl,
   type PagedResults,
   type SearchQuery,
   type SearchResultItem,
   type SourceManga,
-  type ExtensionImpl,
+  type Request,
 } from "@paperback/types";
 import { APIRequests, MainInterceptor } from "./network";
 import { FansubGeneralParsers } from "./parsers";
@@ -36,6 +39,7 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
   mainInterceptor: MainInterceptor;
   httpErrorInterceptor: HttpErrorInterceptor;
   cloudflareInterceptor: CloudflareInterceptor;
+  cookieStorageInterceptor: CookieStorageInterceptor;
 
   protected constructor(params: FansubGenericParams) {
     this.name = params.name;
@@ -53,6 +57,9 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
     this.mainInterceptor = new MainInterceptor(this.base_url, "main");
     this.cloudflareInterceptor = new CloudflareInterceptor({ url: this.base_url }, "cloudflare");
     this.httpErrorInterceptor = new HttpErrorInterceptor("httpError");
+    this.cookieStorageInterceptor = new CookieStorageInterceptor({
+      storage: "stateManager",
+    });
   }
   getMangaDetails(mangaId: string): Promise<SourceManga> {
     return this.parser.parseMangaDetails(mangaId, this);
@@ -63,6 +70,7 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
     this.mainInterceptor.registerInterceptor();
     this.httpErrorInterceptor.registerInterceptor();
     this.cloudflareInterceptor.registerInterceptor();
+    this.cookieStorageInterceptor.registerInterceptor();
   }
 
   getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
@@ -87,7 +95,21 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
     });
     return discover_section;
   }
-
+  async cloudflareBypassCompleted(
+    _request: Request,
+    cookies: Cookie[],
+    _localStorage: Record<string, string>,
+  ): Promise<void> {
+    for (const cookie of cookies) {
+      if (
+        cookie.name.startsWith("cf") ||
+        cookie.name.startsWith("_cf") ||
+        cookie.name.startsWith("__cf")
+      ) {
+        this.cookieStorageInterceptor.setCookie(cookie);
+      }
+    }
+  }
   async getSearchResults(
     query: SearchQuery<BaseMetadata>,
   ): Promise<PagedResults<SearchResultItem>> {
