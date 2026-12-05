@@ -110,10 +110,20 @@ export const tableFix = {
     needTableFix = value;
   },
 };
-export function debugPrint(...data: any[]) {
-  if (getDebugMode()) {
-    console.log(data);
-  }
+export function debugPrint(...data: unknown[]) {
+  if (!getDebugMode()) return;
+  const text = data
+    .map((item) => {
+      if (typeof item === "string") return item;
+      if (item instanceof Error) return item.message;
+      try {
+        return JSON.stringify(item) ?? String(item);
+      } catch {
+        return String(item);
+      }
+    })
+    .join(" ");
+  console.log(text);
 }
 
 export const galleryCache = new Map<string, Promise<string[]>>();

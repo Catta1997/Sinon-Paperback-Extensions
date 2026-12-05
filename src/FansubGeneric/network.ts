@@ -3,7 +3,7 @@ import {
   type SearchQuery,
   URL,
   type Request,
-  type Response, CloudflareError,
+  type Response,
 } from "@paperback/types";
 import type {
   BaseMetadata,
@@ -20,11 +20,11 @@ export class MainInterceptor extends PaperbackInterceptor {
   }
 
   override async interceptRequest(request: Request): Promise<Request> {
-    request.url = request.url.replace("http://", "https://")
-    request.headers =  {
+    request.url = request.url.replace("http://", "https://");
+    request.headers = {
       "user-agent": await Application.getDefaultUserAgent(),
-    }
-    return request
+    };
+    return request;
   }
   override async interceptResponse(
     request: Request,

@@ -1,78 +1,48 @@
 import type { MangaInfoPerson } from "@paperback/types";
 import type { AniListMedia, AniListStaffNode, Entry, Match } from "./models";
-import { getCharacterImages, getDebugMode, getFallbackStatus, getThreshold } from "./utils";
+import {
+  debugPrint,
+  getCharacterImages,
+  getFallbackStatus,
+  getThreshold,
+} from "./utils";
 
 const ANILIST_URL = "https://graphql.anilist.co";
-
-// How many aliased queries go into a single POST. Note: AniList's rate limit counts
-// one unit per alias, so batching saves HTTP requests/latency, not budget.
-// If a group always comes back empty (query complexity), lower these.
-const MEDIA_BATCH_SIZE = 5;
-const MEDIA_WITH_CAST_BATCH_SIZE = 5;
-const FALLBACK_BATCH_SIZE = 5;
-
-// Hard caps sized on the rate limit (30 units / minute): in the worst case a detail page
-// costs 10 (series) + 10 (fallback characters) + a few artists, so it fits in ONE window.
-// Items beyond the cap are simply left without an image.
+const BATCH_SIZE = 5;
 const MAX_SERIES = 10;
 const MAX_FALLBACK_CHARACTERS = 10;
 
 // ---------------------------------------------------------------------------
 // Rate limiter
 // ---------------------------------------------------------------------------
-// AniList: 30 units per minute, FIXED window that starts at the first request
-// (the 429 `retry-after` is a countdown to the reset). The cost of a request is
-// the number of aliases it contains. Remaining budget is read from
-// `x-ratelimit-remaining` after every response, so we also notice requests made
-// by someone else on the same IP.
-//
-// - "high" requests (series, artists) wait for the next window if it is close
-//   (<= MAX_WAIT_MS), otherwise they are skipped.
-// - "low" requests (character fallback) never wait and always leave
-//   LOW_PRIORITY_KEEP units free for the high ones.
-// - A skipped request returns null and its result is NEVER cached,
-//   so it is retried the next time the page is opened.
 
 const LIMIT = 30;
 const RESERVE = 2; // safety margin
-const LOW_PRIORITY_KEEP = 6;
-const WINDOW_MS = 60_000;
-const WINDOW_SLACK_MS = 2_000; // our window starts before the server sees the request
-const MAX_WAIT_MS = 8_000;
-
-type Priority = "high" | "low";
-
+const WINDOW_MS = 62_000; // 60 s + 2 s: our window starts slightly before the server's
+const MAX_WAIT_MS = 8_000; // longest we are willing to wait for the next window
 let windowEnd = 0; // estimated end of the current window
-let used = 0; // units spent or reserved in the current window
-let inFlightCost = 0; // reserved units whose response has not arrived yet
-let requestSeq = 0;
-let lastAppliedSeq = 0; // ignore out-of-order responses when syncing with the server
-let lastSyncAt = 0;
+let used = 0; // units spent in the current window
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => Application.sleep(ms / 1000);
+/** Units that can be spent right now without waiting. */
+export function budgetLeft(): number {
+  return Date.now() >= windowEnd ? LIMIT - RESERVE : Math.max(0, LIMIT - RESERVE - used);
+}
 
-/** True if we heard from the server (remaining budget) during the last window. */
-const hasFreshServerInfo = () => Date.now() - lastSyncAt < WINDOW_MS;
-
-/** Reserves `cost` units. Returns a sequence number, or null if the request must be skipped. */
-async function acquire(cost: number, priority: Priority): Promise<number | null> {
-  const cap = LIMIT - RESERVE - (priority === "low" ? LOW_PRIORITY_KEEP : 0);
-  if (cost > cap) return null;
-
-  const deadline = Date.now() + (priority === "high" ? MAX_WAIT_MS : 0);
+/** Reserves `cost` units. Returns false if the request must be skipped. */
+async function acquire(cost: number, canWait: boolean): Promise<boolean> {
+  const deadline = Date.now() + (canWait ? MAX_WAIT_MS : 0);
   while (true) {
     const now = Date.now();
     if (now >= windowEnd) {
-      windowEnd = now + WINDOW_MS + WINDOW_SLACK_MS; // new window: budget is full again
+      windowEnd = now + WINDOW_MS; // new window: budget is full again
       used = 0;
     }
-    if (used + cost <= cap) {
-      // check and reservation are synchronous: parallel callers can't overbook
-      used += cost;
-      inFlightCost += cost;
-      return ++requestSeq;
+    if (used + cost <= LIMIT - RESERVE) {
+      used += cost; // check and reservation are synchronous: parallel callers can't overbook
+      return true;
     }
-    if (windowEnd > deadline) return null;
+    if (windowEnd > deadline) return false;
     await sleep(windowEnd - now + 50);
   }
 }
@@ -86,22 +56,12 @@ async function anilistQuery<T>(
   query: string,
   variables: Record<string, unknown>,
   cost = 1,
-  priority: Priority = "high",
+  canWait = true,
 ): Promise<T | null> {
-  const seq = await acquire(cost, priority);
-  if (seq === null) {
-    debug(`budget not available for cost ${cost} (${priority}), request skipped`);
+  if (!(await acquire(cost, canWait))) {
+    debug(`budget not available for cost ${cost}, request skipped`);
     return null;
   }
-
-  let released = false;
-  const release = () => {
-    if (!released) {
-      released = true;
-      inFlightCost -= cost;
-    }
-  };
-
   try {
     const [response, buffer] = await Application.scheduleRequest({
       url: ANILIST_URL,
@@ -109,27 +69,18 @@ async function anilistQuery<T>(
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ query, variables }),
     });
-    release();
 
-    const headers: Record<string, string> = {};
-    for (const [key, value] of Object.entries(response.headers ?? {})) {
-      headers[key.toLowerCase()] = String(value);
-    }
-
-    // Sync with the server: the real remaining budget wins over our estimate.
-    const remaining = Number(headers["x-ratelimit-remaining"]);
-    if (Number.isFinite(remaining) && seq > lastAppliedSeq) {
-      lastAppliedSeq = seq;
-      lastSyncAt = Date.now();
-      debug(`cost ${cost}, remaining ${remaining}, in flight ${inFlightCost}`);
-      used = LIMIT - remaining + inFlightCost;
+    // The server knows the real budget (also what others spent on this IP).
+    const remaining = Number(response.headers?.["x-ratelimit-remaining"]);
+    if (Number.isFinite(remaining)) {
+      used = Math.max(used, LIMIT - remaining);
+      debug(`cost ${cost}, remaining ${remaining}`);
     }
 
     if (response.status === 429) {
-      const retryAfter = Number(headers["retry-after"]) || 60; // countdown to the reset
-      windowEnd = Math.max(windowEnd, Date.now() + retryAfter * 1000 + 500);
+      const retryAfter = Number(response.headers?.["retry-after"]) || 60; // countdown to the reset
+      windowEnd = Date.now() + retryAfter * 1000 + 500;
       used = LIMIT;
-      lastSyncAt = Date.now();
       debug(`429, next window in ${retryAfter}s`);
       return null;
     }
@@ -138,8 +89,6 @@ async function anilistQuery<T>(
     return (json?.data as T) ?? null;
   } catch {
     return null;
-  } finally {
-    release();
   }
 }
 
@@ -229,7 +178,7 @@ function findBestMatch(target: string, entries: Entry[], threshold: number): Mat
 
 /** Set the "debug" option in the extension settings to log how every name was resolved. */
 function debug(message: string): void {
-  if (getDebugMode()) console.log(`[AniList] ${message}`);
+  debugPrint(`[AniList] ${message}`);
 }
 
 const formatMatch = (m: Match) => `"${m.matchedName}" (score ${m.score.toFixed(2)})`;
@@ -284,37 +233,29 @@ function dedupeMedia(list: AniListMedia[]): AniListMedia[] {
  */
 async function fetchBatched<T>(
   values: string[],
-  batchSize: number,
   buildField: (variable: string) => string,
-  priority: Priority = "high",
+  canWait = true,
 ): Promise<Map<string, T>> {
   const results = new Map<string, T>();
 
-  const run = async (group: string[]) => {
-    const declarations = group.map((_, i) => `$v${i}: String`).join(", ");
-    const fields = group.map((_, i) => `a${i}: ${buildField(`$v${i}`)}`).join("\n");
-    const variables = Object.fromEntries(group.map((value, i) => [`v${i}`, value]));
-    const data = await anilistQuery<Record<string, T>>(
-      `query (${declarations}) { ${fields} }`,
-      variables,
-      group.length, // one rate-limit unit per alias
-      priority,
-    );
-    if (!data) return;
-    group.forEach((value, i) => {
-      const result = data[`a${i}`];
-      if (result !== undefined && result !== null) results.set(value, result);
-    });
-  };
-
-  const groups = chunk(values, batchSize);
-  if (groups.length > 1 && !hasFreshServerInfo()) {
-    // Don't know the remaining budget yet: the first group goes alone and tells us.
-    await run(groups[0]);
-    await Promise.all(groups.slice(1).map(run));
-  } else {
-    await Promise.all(groups.map(run));
-  }
+  await Promise.all(
+    chunk(values, BATCH_SIZE).map(async (group) => {
+      const declarations = group.map((_, i) => `$v${i}: String`).join(", ");
+      const fields = group.map((_, i) => `a${i}: ${buildField(`$v${i}`)}`).join("\n");
+      const variables = Object.fromEntries(group.map((value, i) => [`v${i}`, value]));
+      const data = await anilistQuery<Record<string, T>>(
+        `query (${declarations}) { ${fields} }`,
+        variables,
+        group.length, // one rate-limit unit per alias
+        canWait,
+      );
+      if (!data) return;
+      group.forEach((value, i) => {
+        const result = data[`a${i}`];
+        if (result !== undefined && result !== null) results.set(value, result);
+      });
+    }),
+  );
   return results;
 }
 
@@ -339,11 +280,8 @@ async function fetchMediaBySeries(
   seriesNames: string[],
   withCast: boolean,
 ): Promise<Map<string, AniListMedia[]>> {
-  const batchSize = withCast ? MEDIA_WITH_CAST_BATCH_SIZE : MEDIA_BATCH_SIZE;
-
   const raw = await fetchBatched<{ media?: AniListMedia[] }>(
     seriesNames,
-    batchSize,
     (v) => `Page(page: 1, perPage: 10) {
       media(search: ${v}, sort: SEARCH_MATCH) {
         ${MEDIA_FIELDS}
@@ -357,39 +295,135 @@ async function fetchMediaBySeries(
   );
 }
 
-const fallbackCache = new Map<string, string>(); // character name -> url ("" if not found)
+// ---------------------------------------------------------------------------
+// Persistent cache (Application.setState)
+// ---------------------------------------------------------------------------
+// name -> image url ("" = AniList answered but nothing was found). Loaded from the
+// saved state on first use, written back by save() only when something changed.
+// Entries expire: found images after 7 days, "not found" after 2 days (AniList keeps
+// adding characters). Only definitive answers are stored, never skipped requests.
+
+const TTL_FOUND_MS = 30 * 24 * 3600 * 1000;
+const TTL_MISSING_MS = 2 * 24 * 3600 * 1000;
+const MAX_CACHE_ENTRIES = 2000; // per cache: the oldest are dropped on save
+type CacheEntry = { image: string; at: number };
+
+const isExpired = (e: CacheEntry, now = Date.now()) =>
+  now - e.at > (e.image ? TTL_FOUND_MS : TTL_MISSING_MS);
+
+class NameCache {
+  private map = new Map<string, CacheEntry>();
+  private loaded = false;
+  private dirty = false;
+
+  constructor(private readonly storageKey: string) {}
+
+  private load(): void {
+    if (this.loaded) return;
+    this.loaded = true;
+    try {
+      const raw = Application.getState(this.storageKey);
+      if (typeof raw !== "string") {
+        debug(`cache "${this.storageKey}": nothing saved yet`);
+        return;
+      }
+      const stored = JSON.parse(raw) as Record<string, [string, number]>;
+      let expired = 0;
+      for (const [name, [image, at]] of Object.entries(stored)) {
+        const entry = { image, at };
+        if (isExpired(entry)) expired++;
+        else this.map.set(name, entry);
+      }
+      debug(`cache "${this.storageKey}": loaded ${this.map.size} entries, ${expired} expired`);
+    } catch {
+      debug(`cache "${this.storageKey}": saved state unreadable, starting empty`);
+    }
+  }
+
+  get(name: string): string | undefined {
+    this.load();
+    const entry = this.map.get(name);
+    if (!entry) return undefined;
+    if (isExpired(entry)) {
+      this.map.delete(name);
+      this.dirty = true;
+      return undefined;
+    }
+    return entry.image;
+  }
+
+  has(name: string): boolean {
+    return this.get(name) !== undefined;
+  }
+
+  set(name: string, image: string): void {
+    this.load();
+    this.map.delete(name); // re-insert at the end: the Map keeps the most recent last
+    this.map.set(name, { image, at: Date.now() });
+    this.dirty = true;
+  }
+
+  save(): void {
+    if (!this.dirty) return;
+    this.dirty = false;
+    if (this.map.size > MAX_CACHE_ENTRIES) {
+      this.map = new Map(Array.from(this.map).slice(-MAX_CACHE_ENTRIES));
+    }
+    const out: Record<string, [string, number]> = {};
+    for (const [name, e] of this.map) out[name] = [e.image, e.at];
+    try {
+      Application.setState(JSON.stringify(out), this.storageKey);
+      debug(`cache "${this.storageKey}": saved ${this.map.size} entries`);
+    } catch {
+      debug(`cache "${this.storageKey}": save FAILED (in-memory cache still works)`);
+    }
+  }
+
+  clear(): void {
+    this.map.clear();
+    this.loaded = true;
+    this.dirty = true;
+    this.save();
+  }
+}
+
+const seriesCache = new NameCache("anilist_series_covers"); // series name -> cover url
+const characterCache = new NameCache("anilist_character_images"); // character name -> url
+const staffCache = new NameCache("anilist_staff_images"); // artist name -> url
+
+/** Empties the three caches (e.g. from a settings button, after changing the threshold). */
+export function clearAnilistCache(): void {
+  seriesCache.clear();
+  characterCache.clear();
+  staffCache.clear();
+}
 
 /**
- * Searches characters by name only (no series context). Low priority: it only
- * uses budget that the series/artist lookups don't need.
+ * Searches characters by name only (no series context). Optional: it never waits
+ * for budget and only sends what can be paid right now (and at most
+ * MAX_FALLBACK_CHARACTERS per request).
  * Uses Page { characters } instead of Character(search:) because the latter
  * returns an HTTP 404 error when nothing matches, while Page returns an empty list.
  * Returns: name -> image ("" if not found). Names that were not answered
- * (budget) are missing and are not cached.
+ * (cap or budget) are missing from the map.
  */
 async function fetchFallbackImages(names: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const missing: string[] = [];
-  for (const name of names) {
-    const cached = fallbackCache.get(name);
-    if (cached !== undefined) out.set(name, cached);
-    else missing.push(name);
-  }
+  const affordable = names.slice(0, Math.min(MAX_FALLBACK_CHARACTERS, budgetLeft()));
+  debug(
+    `fallback: ${affordable.length} requested, ${names.length - affordable.length} left for later`,
+  );
+  if (affordable.length === 0) return out;
 
-  if (missing.length > 0) {
-    const raw = await fetchBatched<{ characters?: { image?: { large?: string } }[] }>(
-      missing,
-      FALLBACK_BATCH_SIZE,
-      (v) => `Page(perPage: 1) {
-        characters(search: ${v}, sort: SEARCH_MATCH) { image { large } }
-      }`,
-      "low",
-    );
-    for (const [name, data] of raw) {
-      const image = data.characters?.[0]?.image?.large ?? "";
-      fallbackCache.set(name, image);
-      out.set(name, image);
-    }
+  const raw = await fetchBatched<{ characters?: { image?: { large?: string } }[] }>(
+    affordable,
+    (v) => `Page(perPage: 1) {
+      characters(search: ${v}, sort: SEARCH_MATCH) { image { large } }
+    }`,
+    false, // never wait: the fallback is optional
+  );
+  for (const [name, data] of raw) {
+    out.set(name, data.characters?.[0]?.image?.large ?? "");
   }
   return out;
 }
@@ -406,18 +440,12 @@ const STAFF_SEARCH_QUERY = `
   }
 `;
 
-function resolveSeriesCovers(
-  series: string[],
-  mediaBySeries: Map<string, AniListMedia[]>,
-  threshold: number,
-): MangaInfoPerson[] {
-  return series.map((title) => {
-    const name = toSeriesName(title);
-    if (!isSearchable(name)) return { title, imageUrl: "" };
-
+/** Matches each requested series against its AniList results and caches the cover. */
+function cacheSeriesCovers(mediaBySeries: Map<string, AniListMedia[]>, threshold: number): void {
+  for (const [name, medias] of mediaBySeries) {
     // Only candidates found by searching THIS series are considered.
     const entries = compact(
-      (mediaBySeries.get(name) ?? []).map((media) =>
+      medias.map((media) =>
         makeEntry(media.coverImage?.large, [
           media.title?.english,
           media.title?.native,
@@ -425,19 +453,21 @@ function resolveSeriesCovers(
         ]),
       ),
     );
-
     const match = findBestMatch(normalize(name), entries, threshold);
-    debug(`series "${title}" -> ${match ? formatMatch(match) : "not found"}`);
-    return { title, imageUrl: match?.image ?? "" };
-  });
+    debug(`series "${name}" -> searched: ${match ? formatMatch(match) : "not found"}`);
+    seriesCache.set(name, match?.image ?? "");
+  }
 }
 
+/** Resolves the `pending` characters (not in cache yet) and stores them in the cache. */
 async function resolveCharacterImages(
-  characters: string[],
+  pending: string[],
   mediaBySeries: Map<string, AniListMedia[]>,
   threshold: number,
-): Promise<MangaInfoPerson[]> {
-  // All characters of all series, as one flat list of entries.
+): Promise<void> {
+  if (pending.length === 0) return;
+
+  // All characters of all requested series, as one flat list of entries.
   const castEntries = compact(
     dedupeMedia(Array.from(mediaBySeries.values()).flat()).flatMap((media) =>
       (media.characters?.nodes ?? []).map((char) =>
@@ -450,38 +480,39 @@ async function resolveCharacterImages(
     ),
   );
 
-  const imageByName = new Map<string, string>();
-  const notFoundInSeries: string[] = [];
-
   // Step 1: look inside the casts (free: no requests).
-  for (const title of new Set(characters)) {
+  const notFoundInSeries: string[] = [];
+  for (const title of pending) {
     const match = findBestMatch(normalize(title), castEntries, threshold);
     if (match) {
-      imageByName.set(title, match.image);
+      characterCache.set(title, match.image);
       debug(`character "${title}" -> series cast: ${formatMatch(match)}`);
     } else {
       notFoundInSeries.push(title);
     }
   }
 
-  // Step 2: one low-priority fallback for the ones still without an image.
-  if (getFallbackStatus() && notFoundInSeries.length < MAX_FALLBACK_CHARACTERS) {
+  // Step 2: fallback for the ones still without an image.
+  if (getFallbackStatus() && notFoundInSeries.length > 0) {
     const fallback = await fetchFallbackImages(notFoundInSeries);
-
     for (const title of notFoundInSeries) {
-      const answered = fallback.has(title);
-      const image = fallback.get(title) ?? "";
-      if (image) imageByName.set(title, image);
-      debug(`character "${title}" -> ${image ? "fallback" : answered ? "NOT FOUND" : "skipped"}`);
+      const image = fallback.get(title);
+      if (image === undefined) {
+        debug(`character "${title}" -> skipped`);
+        continue; // not answered: not cached, retried next time
+      }
+      characterCache.set(title, image);
+      debug(`character "${title}" -> ${image ? "fallback" : "NOT FOUND"}`);
     }
   }
-
-  return characters.map((title) => ({ title, imageUrl: imageByName.get(title) ?? "" }));
 }
 
 /**
  * Resolves series covers AND character images with the minimum number of requests.
- * Call this once and use both results, instead of calling the two wrappers below.
+ * Call this once and use both results.
+ * Everything answered by AniList is cached by name; what is not cached yet is searched
+ * (at most MAX_SERIES series and MAX_FALLBACK_CHARACTERS characters per call), so
+ * reopening a gallery completes it little by little.
  */
 export async function resolveSeriesAndCharacters(
   characterNames: string[],
@@ -495,35 +526,45 @@ export async function resolveSeriesAndCharacters(
   }
 
   const threshold = getThreshold();
-  let seriesToLookup: string[] = [];
-  if (series.length < MAX_SERIES) {
-    seriesToLookup = Array.from(new Set(series.map(toSeriesName).filter(isSearchable)));
+  const uniqueCharacters = Array.from(new Set(characters));
+  const pending = uniqueCharacters.filter((c) => !characterCache.has(c));
+  const uniqueSeries = Array.from(new Set(series.map(toSeriesName).filter(isSearchable)));
+  const uncovered = uniqueSeries.filter((n) => !seriesCache.has(n));
+
+  for (const name of uniqueSeries) if (seriesCache.has(name)) debug(`series "${name}" -> cache`);
+  for (const name of uniqueCharacters)
+    if (!pending.includes(name)) debug(`character "${name}" -> cache`);
+  debug(
+    `series: ${uniqueSeries.length - uncovered.length} in cache, ${uncovered.length} to search`,
+  );
+  debug(
+    `characters: ${uniqueCharacters.length - pending.length} in cache, ${pending.length} to search`,
+  );
+
+  // Only series without a cover are requested. Series already covered are NOT requested
+  // again just to read their cast: characters not found in the cast of the new series
+  // are handled by the fallback.
+  const seriesToLookup = uncovered.slice(0, MAX_SERIES);
+  if (uncovered.length > seriesToLookup.length) {
+    debug(`series: ${uncovered.length - seriesToLookup.length} left for later (cap ${MAX_SERIES})`);
   }
 
   // The only request for series data: covers and casts come from this response.
-  // Casts are heavier, so they are requested only if there are characters.
-  const mediaBySeries = await fetchMediaBySeries(seriesToLookup, characters.length > 0);
+  // Casts are heavier, so they are requested only if some character is pending.
+  const mediaBySeries = await fetchMediaBySeries(seriesToLookup, pending.length > 0);
+  cacheSeriesCovers(mediaBySeries, threshold);
+  await resolveCharacterImages(pending, mediaBySeries, threshold);
+  seriesCache.save();
+  characterCache.save();
 
   return {
-    series: resolveSeriesCovers(series, mediaBySeries, threshold),
-    characters: await resolveCharacterImages(characters, mediaBySeries, threshold),
+    series: series.map((title) => ({
+      title,
+      imageUrl: seriesCache.get(toSeriesName(title)) ?? "",
+    })),
+    characters: characters.map((title) => ({ title, imageUrl: characterCache.get(title) ?? "" })),
   };
 }
-
-/** Character images only (wrapper kept for backwards compatibility). */
-export async function resolveCharactersBySeriesFirst(
-  characterNames: string[],
-  seriesArray: string[],
-): Promise<MangaInfoPerson[]> {
-  return (await resolveSeriesAndCharacters(characterNames, seriesArray)).characters;
-}
-
-/** Series covers only (wrapper kept for backwards compatibility). */
-export async function getSeriesPicture(seriesArray: string[]): Promise<MangaInfoPerson[]> {
-  return (await resolveSeriesAndCharacters([], seriesArray)).series;
-}
-
-const staffCache = new Map<string, string>(); // artist name -> url ("" if not found)
 
 /**
  * Searches a mangaka by name and returns their image.
@@ -535,14 +576,14 @@ export async function fetchStaffImage(name: string): Promise<string> {
   if (!cleaned || !getCharacterImages()) return "";
 
   const cached = staffCache.get(cleaned);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    debug(`staff "${cleaned}" -> cache`);
+    return cached;
+  }
 
-  const data = await anilistQuery<{ Page?: { staff?: AniListStaffNode[] } }>(
-    STAFF_SEARCH_QUERY,
-    { search: cleaned },
-    1,
-    "high",
-  );
+  const data = await anilistQuery<{ Page?: { staff?: AniListStaffNode[] } }>(STAFF_SEARCH_QUERY, {
+    search: cleaned,
+  });
   if (data === null) return ""; // skipped / failed / 429: don't cache, retry next time
 
   const entries = compact(
@@ -554,8 +595,9 @@ export async function fetchStaffImage(name: string): Promise<string> {
   );
 
   const match = findBestMatch(normalize(cleaned), entries, getThreshold());
-  debug(`staff "${cleaned}" -> ${match ? formatMatch(match) : "not found"}`);
+  debug(`staff "${cleaned}" -> searched: ${match ? formatMatch(match) : "not found"}`);
   const image = match?.image ?? "";
   staffCache.set(cleaned, image);
+  staffCache.save();
   return image;
 }

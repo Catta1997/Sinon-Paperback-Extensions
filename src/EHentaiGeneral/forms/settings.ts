@@ -34,6 +34,7 @@ import {
 import { mainRateLimiter } from "../network";
 import { BASE_URL, loginManager, REQUIRE_LOGIN, sections } from "../main";
 import { filterKeys, typeFilter } from "../models";
+import { clearAnilistCache } from "../characterResolver";
 
 export class SettingsForm extends Form {
   onValueChangeLabelProxy = new Proxy(this, {
@@ -273,6 +274,11 @@ export class SettingsForm extends Form {
             stepValue: 0.01,
             onValueChange: Application.Selector(this as SettingsForm, "handleThreshold"),
           }),
+          ButtonRow("clear_anilist_cache", {
+            title: "Clear Cached Images",
+            isDisabled: !getCharacterImages(),
+            onSelect: Application.Selector(this as SettingsForm, "handleCahceClear"),
+          }),
         ],
       ),
     ];
@@ -361,11 +367,20 @@ export class SettingsForm extends Form {
       "Do you want to fix table view? WARNING: this will change your account `display mode` preferences",
     );
   }
-
   async handleTableFixConfirm() {
     await Application.scheduleRequest({ url: `${BASE_URL}/?inline_set=dm_e`, method: "GET" });
     tableFix.needTableFix = false;
     this.reloadForm();
     Application.invalidateDiscoverSections();
+  }
+
+  async handleCahceClear(): Promise<void> {
+    throw new FormConfirmationError(
+      Application.Selector(this as SettingsForm, "handleCahceClearConfirm"),
+      "Do you want to clear cached images?",
+    );
+  }
+  async handleCahceClearConfirm() {
+    clearAnilistCache();
   }
 }

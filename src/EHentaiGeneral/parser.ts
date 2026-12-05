@@ -14,7 +14,6 @@ import {
   type TagSection,
   type MangaInfoRelationSection,
   type MangaInfoRelationItem,
-  type MangaInfoExtra,
 } from "@paperback/types";
 import * as cheerio from "cheerio";
 import {
@@ -30,12 +29,7 @@ import {
 import { BASE_URL, network } from "./main";
 import { extractGalleryPage, galleryIdFromUrl, galleryUrl, primeGalleryCache } from "./network";
 import type { GalleryInfo, MangaElement, RelatedGallery } from "./models";
-import {
-  fetchStaffImage,
-  getSeriesPicture,
-  resolveCharactersBySeriesFirst,
-  resolveSeriesAndCharacters,
-} from "./characterResolver";
+import { fetchStaffImage, resolveSeriesAndCharacters } from "./characterResolver";
 
 export class Parser {
   private parseTitle(str: string): string {
@@ -57,9 +51,9 @@ export class Parser {
       throw new Error("Table Issue, please open extension settings and click on `Fix Table Issue`");
     }
   }
-  private warnIfEmpty(value: unknown, message: string, context?: object) {
+  private warnIfEmpty(value: unknown, message: string, parser: string, context?: object) {
     if (!value) {
-      debugPrint(`[Parser] ${message}`, ...(context ? [context] : []));
+      debugPrint(`[${parser}] ${message}`, ...(context ? [context] : []));
     }
   }
 
@@ -85,12 +79,12 @@ export class Parser {
   private parseRating(container: cheerio.Cheerio<any>): number {
     const style = container.find("div.ir").first().attr("style");
     if (!style) {
-      debugPrint("[Parser] Missing rating element/style (div.ir)");
+      debugPrint("[parseRating] Missing rating element/style (div.ir)");
       return 0;
     }
     const match = /background-position:\s*(-?\d+)px\s+(-?\d+)px/.exec(style);
     if (!match) {
-      debugPrint("[Parser] Unexpected rating style format");
+      debugPrint("[parseRating] Unexpected rating style format");
       return 0;
     }
     const x = Number(match[1]);
@@ -99,7 +93,7 @@ export class Parser {
   }
 
   /** Language (with flag) and tag names shown in the tag cells of a gallery row. */
-  private parseRowTags($: cheerio.CheerioAPI, container: cheerio.Cheerio<any>) {
+  private parseRowTags($: cheerio.CheerioAPI, container: cheerio.Cheerio<any>, title: string) {
     const tags: string[] = [];
     const fullTags: string[] = [];
     let lang = "";
@@ -114,7 +108,11 @@ export class Parser {
             lang += `${lang ? " " : ""}${text} ${getLangFlag(text)}`;
           }
         });
-        this.warnIfEmpty(lang, "Language field exists but no language found");
+        this.warnIfEmpty(
+          lang,
+          `Language field exists but no language found for ${title}`,
+          "parseRowTags",
+        );
       }
       valueCell.find("[style]").each((_, el) => {
         const text = $(el).text().trim();
@@ -126,7 +124,7 @@ export class Parser {
       });
     });
     if (!lang) {
-      debugPrint("[Parser] No language found, defaulting to Japanese");
+      debugPrint(`[parseRowTags] No language found for ${title}, defaulting to Japanese`);
       lang = `Japanese ${getLangFlag("japanese")}`;
     }
     return { lang, tags, fullTags };
@@ -152,19 +150,23 @@ export class Parser {
           .first()
           .text()
           .trim();
-        this.warnIfEmpty(title, "Missing title (.glink)");
-        this.warnIfEmpty(url, "Missing manga URL (a)");
-        this.warnIfEmpty(image, "Missing image (img)");
-        this.warnIfEmpty(category, "Missing category (.gl3e .cn)");
-        this.warnIfEmpty(date, "Missing date (#posted_*)");
-        this.warnIfEmpty(pages, "Missing pages");
+        this.warnIfEmpty(title, `[${title}] Missing title (.glink)`, "parseTable");
+        this.warnIfEmpty(url, `[${title}] Missing manga URL (a)`, "parseTable");
+        this.warnIfEmpty(image, `[${title}] Missing image (img)`, "parseTable");
+        this.warnIfEmpty(category, `[${title}] Missing category (.gl3e .cn)`, "parseTable");
+        this.warnIfEmpty(date, `[${title}] Missing date (#posted_*)`, "parseTable");
+        this.warnIfEmpty(pages, `[${title}] Missing pages`, "parseTable");
 
         const artistValue = this.findTagRowValue($, container, "artist:");
         if (artistValue !== undefined) {
-          this.warnIfEmpty(artistValue, "Artist field exists but value is empty");
+          this.warnIfEmpty(
+            artistValue,
+            `[${title}] Artist field exists but value is empty`,
+            "parseTable",
+          );
         }
         const artist = artistValue ?? "";
-        const { lang, tags, fullTags } = this.parseRowTags($, container);
+        const { lang, tags, fullTags } = this.parseRowTags($, container, title);
 
         results.push({
           title: title,
@@ -181,7 +183,7 @@ export class Parser {
           fullTags: fullTags,
         });
       });
-    debugPrint(`[Parser] parseTable() found ${results.length} results`);
+    debugPrint(`[parseTable] parseTable() found ${results.length} results`);
     return results;
   }
 
@@ -201,7 +203,7 @@ export class Parser {
       subtitle: item.subtitle,
       contentRating: ContentRating.ADULT,
     }));
-    debugPrint(`[Parser] parseSearchResults() found ${results.length} results`);
+    debugPrint(`[parseSearchResults] parseSearchResults() found ${results.length} results`);
     const next = this.getNextPage($);
     return {
       items: results,
@@ -329,7 +331,9 @@ export class Parser {
     const tagSectionList: TagSection[] = [];
     const languages: string[] = [];
     let artist = "";
-    this.warnIfEmpty(additionalMangaInfo.category, "Manga category not found", { mangaID });
+    this.warnIfEmpty(additionalMangaInfo.category, "Manga category not found", "parseMangaDetail", {
+      mangaID,
+    });
     tagSectionList.push({
       id: "category",
       title: "Category",
@@ -341,9 +345,11 @@ export class Parser {
       ],
     });
     const tagList = $("#taglist");
-    this.warnIfEmpty(tagList.length, "Tag list (#taglist) not found", { mangaID });
+    this.warnIfEmpty(tagList.length, "Tag list (#taglist) not found", "parseMangaDetail", {
+      mangaID,
+    });
     const tagRows = tagList.find("tr");
-    this.warnIfEmpty(tagRows.length, "No tag rows found", { mangaID });
+    this.warnIfEmpty(tagRows.length, "No tag rows found", "parseMangaDetail", { mangaID });
     const characterNames: string[] = [];
     let artists: MangaInfoPerson[] = [];
     let series: string[] = [];
@@ -351,14 +357,22 @@ export class Parser {
     tagRows.each((_, el) => {
       const row = $(el);
       const categoryText = row.find("td.tc").text().trim();
-      this.warnIfEmpty(categoryText, "Tag row has no category", { mangaID });
+      this.warnIfEmpty(categoryText, "Tag row has no category", "parseMangaDetail", { mangaID });
       const category = categoryText.split(":", 1)[0];
       const tags: Tag[] = [];
       row.find('td div[class^="gt"] > a').each((_, a) => {
         const tagId = $(a).attr("id") ?? "";
         const tagTitle = capitalLetter($(a).text().trim().replaceAll(/\s+/g, " "));
-        this.warnIfEmpty(tagId, "Tag found without ID", { mangaID, category, tagTitle });
-        this.warnIfEmpty(tagTitle, "Tag found without title", { mangaID, category, tagId });
+        this.warnIfEmpty(tagId, "Tag found without ID", "parseMangaDetail", {
+          mangaID,
+          category,
+          tagTitle,
+        });
+        this.warnIfEmpty(tagTitle, "Tag found without title", "parseMangaDetail", {
+          mangaID,
+          category,
+          tagId,
+        });
         if (tagTitle.toLowerCase() === "webtoon") {
           webtoon = true;
         }
@@ -373,7 +387,7 @@ export class Parser {
         if (category === "language" && tagTitle !== "Translated") {
           const flag = getLangFlag(tagTitle.toLowerCase());
 
-          this.warnIfEmpty(flag, "Language found but no flag available", {
+          this.warnIfEmpty(flag, "Language found but no flag available", "parseMangaDetail", {
             mangaID,
             language: tagTitle,
           });
@@ -425,17 +439,22 @@ export class Parser {
         artists.map(async (a) => ({ title: a.title, imageUrl: await fetchStaffImage(a.title) })),
       ),
     ]);
-    this.warnIfEmpty(artist, "Artist not found", { mangaID });
-    this.warnIfEmpty(languages.length, "No languages found", { mangaID });
+    this.warnIfEmpty(artist, "Artist not found", "parseMangaDetail", { mangaID });
+    this.warnIfEmpty(languages.length, "No languages found", "parseMangaDetail", { mangaID });
     const style = $("#gd1 > div").attr("style") ?? "";
-    this.warnIfEmpty(style, "Manga cover style not found", { mangaID });
+    this.warnIfEmpty(style, "Manga cover style not found", "parseMangaDetail", { mangaID });
     const imageMatch = /url\(([^)]+)\)/.exec(style);
-    this.warnIfEmpty(imageMatch, "Manga cover URL not found", { mangaID, style });
+    this.warnIfEmpty(imageMatch, "Manga cover URL not found", "parseMangaDetail", {
+      mangaID,
+      style,
+    });
     const imageUrl = imageMatch?.[1] ?? "";
     const title = $("#gn").text().trim();
     const secondaryTitle = $("#gj").text().trim();
-    this.warnIfEmpty(title, "Manga title (#gn) not found", { mangaID });
-    this.warnIfEmpty(secondaryTitle, "Secondary title (#gj) not found", { mangaID });
+    this.warnIfEmpty(title, "Manga title (#gn) not found", "parseMangaDetail", { mangaID });
+    this.warnIfEmpty(secondaryTitle, "Secondary title (#gj) not found", "parseMangaDetail", {
+      mangaID,
+    });
     const primaryTitle = this.parseTitle(title);
     const secondaryParsedTitle = this.parseTitle(secondaryTitle);
     const staffSection: MangaInfoStaffSection[] = [
@@ -598,24 +617,24 @@ export class Parser {
 
   private parseGalleryInfo($: cheerio.CheerioAPI): GalleryInfo {
     const root = $("#gmid #gd3");
-    this.warnIfEmpty(root.length, "Gallery root (#gmid #gd3) not found");
+    this.warnIfEmpty(root.length, "Gallery root (#gmid #gd3) not found", "parseGalleryInfo");
     const category = root.find("#gdc div").first().text().trim();
-    this.warnIfEmpty(category, "Gallery category (#gdc) not found");
+    this.warnIfEmpty(category, "Gallery category (#gdc) not found", "parseGalleryInfo");
     let uploaderName = root.find("#gdn a").first().text().trim();
     const tags = $("#gmid #gd4");
-    this.warnIfEmpty(tags.length, "Gallery tags (#gmid #gd4) not found");
+    this.warnIfEmpty(tags.length, "Gallery tags (#gmid #gd4) not found", "parseGalleryInfo");
 
     const artistName = this.findTagRowValue($, tags, "artist:");
     if (artistName !== undefined) {
       uploaderName = artistName;
-      this.warnIfEmpty(uploaderName, "Artist/uploader field is empty");
+      this.warnIfEmpty(uploaderName, "Artist/uploader field is empty", "parseGalleryInfo");
     }
     let posted = "";
     let lengthPages = 0;
     let favsText = "";
     let synopsis = "";
     const galleryDetails = $("#gdd");
-    this.warnIfEmpty(galleryDetails.length, "Gallery details (#gdd) not found");
+    this.warnIfEmpty(galleryDetails.length, "Gallery details (#gdd) not found", "parseGalleryInfo");
     $("#cdiv.gm div.c1").each((comment, el) => {
       if ($(el).find("a[name='ulcomment']").length > 0) {
         let commentHtml = $(el).find("div.c6").html();
@@ -637,21 +656,21 @@ export class Parser {
       }
     });
     if (!posted) {
-      debugPrint("[Parser] Posted date not found", {
+      debugPrint("[parseGalleryInfo] Posted date not found", {
         availableLabels: $("#gdd .gdt1")
           .map((_, el) => $(el).text().trim())
           .get(),
       });
     }
-    this.warnIfEmpty(lengthPages, "Gallery length/pages not found", { posted });
-    this.warnIfEmpty(favsText, "Favorite count not found", { posted });
+    this.warnIfEmpty(lengthPages, "Gallery length/pages not found", "parseGalleryInfo", { posted });
+    this.warnIfEmpty(favsText, "Favorite count not found", "parseGalleryInfo", { posted });
     const ratingText = $("#rating_label").text().replace("Average:", "").replaceAll(".", "").trim();
     const ratingVotesText = $("#rating_count").text().trim();
-    this.warnIfEmpty(ratingText, "Rating text (#rating_label) not found");
+    this.warnIfEmpty(ratingText, "Rating text (#rating_label) not found", "parseGalleryInfo");
     const ratingAverage = parseFloat(ratingText);
     const ratingVotes = parseInt(ratingVotesText);
     if (Number.isNaN(ratingAverage)) {
-      debugPrint("[Parser] Rating could not be parsed", {
+      debugPrint("[parseGalleryInfo] Rating could not be parsed", {
         ratingText,
       });
     }
@@ -680,7 +699,9 @@ export class Parser {
     const first = extractGalleryPage(cheerio.load(await network.mangaDetailRequest(chapterId)));
     const perPage = first.links.length;
     if (perPage === 0 || first.totalImages === 0) {
-      debugPrint("[Parser] No pages found in the first gallery page, scraping error");
+      debugPrint(
+        "[scrapeAllChapterPagesList] No pages found in the first gallery page, scraping error",
+      );
       return [];
     }
     // cache page 0
@@ -691,7 +712,7 @@ export class Parser {
         .setQueryItem("i", String(i % perPage))
         .toString(),
     );
-    debugPrint(`[Parser] chapters: ${results.length}`);
+    debugPrint(`[scrapeAllChapterPagesList] chapters: ${results.length}`);
     return results;
   }
 
@@ -708,9 +729,9 @@ export class Parser {
       }
       html = await network.fetchHtml(`${favoriteID}&next=${next}`);
     }
-    debugPrint(`[Parser] Favorite mangas: ${mangas.length}`);
+    debugPrint(`[parseFavoriteList] Favorite mangas: ${mangas.length}`);
     if (mangas.length === 0) {
-      debugPrint("No favorite found");
+      debugPrint("[parseFavoriteList] No favorite found");
     }
     return mangas;
   }
