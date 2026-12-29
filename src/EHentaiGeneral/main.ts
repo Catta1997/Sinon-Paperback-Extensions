@@ -22,10 +22,17 @@ import {
 } from "@paperback/types";
 import { basePbConfig } from "./config";
 import EHentaiAdvancedSearchForm from "./forms/search";
-import { getDefaultMetadata, getRateLimit, sections, SettingsForm } from "./forms/settings";
+import {
+  getAutoTableFix,
+  getDefaultMetadata,
+  getRateLimit,
+  sections,
+  SettingsForm,
+} from "./forms/settings";
 import { type Metadata, type SearchMetadata, site } from "./models";
 import {
   clearGalleryCache,
+  fixTable,
   galleryUrl,
   ImageURLInterceptor,
   loginManager,
@@ -104,7 +111,7 @@ export class EHentaiGeneralExtension implements ExtensionImpl<typeof basePbConfi
     const body = await makeRequest({ url: galleryUrl(mangaId), method: "GET" });
     return {
       mangaId,
-      mangaInfo: { ...this.parser.parseMangaDetails(body), shareUrl: galleryUrl(mangaId) },
+      mangaInfo: { ...(await this.parser.parseMangaDetails(body)), shareUrl: galleryUrl(mangaId) },
     };
   }
 
@@ -142,7 +149,6 @@ export class EHentaiGeneralExtension implements ExtensionImpl<typeof basePbConfi
         publishDate: info?.["#upload"]
           ? new Date(info["#upload"].replaceAll(" ", "T"))
           : new Date(),
-        version: info?.["#pages"] ? `${info["#pages"]} pages` : "",
       },
     ];
   }
@@ -237,6 +243,9 @@ export class EHentaiGeneralExtension implements ExtensionImpl<typeof basePbConfi
   }
 
   async initialise(): Promise<void> {
+    if (getAutoTableFix()) {
+      await fixTable();
+    }
     this.rateLimiter.options.numberOfRequests = getRateLimit();
     this.rateLimiter.registerInterceptor();
     loginManager.loginCookieStorageInterceptor.registerInterceptor();

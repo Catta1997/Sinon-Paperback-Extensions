@@ -1,6 +1,5 @@
 import {
   ButtonRow,
-  type Cookie,
   Form,
   FormConfirmationError,
   InputRow,
@@ -12,18 +11,19 @@ import {
   ToggleRow,
   TriStateSelectRow,
   WebViewRow,
+  type Cookie,
 } from "@paperback/types";
 import { SectionsOrder } from "paperback-sections";
-import { loginManager, makeRequest, rateLimiter } from "../network";
+import { fixTable, loginManager, rateLimiter } from "../network";
 import {
   discoverSection,
-  type FilterKey,
   filterKeys,
   languageAll,
-  type LanguageStatus,
-  type SearchMetadata,
   site,
   typeFilter,
+  type FilterKey,
+  type LanguageStatus,
+  type SearchMetadata,
 } from "../models";
 
 export const sections = new SectionsOrder(discoverSection);
@@ -107,6 +107,15 @@ export function getRateLimit(): number {
 
 export function setRateLimit(value: number): void {
   Application.setState(value, "RateFilter");
+}
+
+/** Automatic Table Fix. */
+export function getAutoTableFix(): boolean {
+  return (Application.getState("autoTableFix") as boolean | undefined) ?? true;
+}
+
+export function setAutoTableFix(value: boolean): void {
+  Application.setState(value, "autoTableFix");
 }
 
 export function getDefaultMetadata(favoriteID: string = ""): SearchMetadata {
@@ -297,6 +306,11 @@ export class SettingsForm extends Form {
             title: "Fix Table Issue",
             onSelect: Application.Selector(this as SettingsForm, "handleTableFix"),
           }),
+          ToggleRow("auto_table_fix", {
+            title: "Automatc Fix Table Issue",
+            value: getAutoTableFix(),
+            onValueChange: Application.Selector(this as SettingsForm, "handleAutomaticTableFix"),
+          }),
         ],
       ),
       Section(
@@ -423,8 +437,12 @@ export class SettingsForm extends Form {
   }
 
   async handleTableFixConfirm(): Promise<void> {
-    await makeRequest({ url: `${site.domain}/?inline_set=dm_e`, method: "GET" });
+    await fixTable();
     this.reloadForm();
-    Application.invalidateDiscoverSections();
+  }
+
+  async handleAutomaticTableFix(value: boolean): Promise<void> {
+    setAutoTableFix(value);
+    this.reloadForm();
   }
 }

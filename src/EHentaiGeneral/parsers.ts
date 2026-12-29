@@ -3,6 +3,7 @@ import {
   type DiscoverSectionItem,
   type MangaInfo,
   type MangaInfoPerson,
+  type MangaInfoRelationSection,
   type MangaInfoStaffSection,
   type SearchResultItem,
   type SourceManga,
@@ -12,6 +13,7 @@ import {
 import * as cheerio from "cheerio";
 import { getDefaultMetadata, getHideEmptyFav } from "./forms/settings";
 import { languageAll, type MangaElement, site } from "./models";
+import { galleryUrl, makeRequest } from "./network";
 
 export function capitalLetter(str: string): string {
   return str
@@ -226,7 +228,7 @@ export class Parser {
   }
 
   /** `shareUrl` is added by the caller, which knows the gallery. */
-  parseMangaDetails(body: string): MangaInfo {
+  async parseMangaDetails(body: string, relationSearch = true): Promise<MangaInfo> {
     const $ = cheerio.load(body);
 
     const title = $("#gn").text().trim();
@@ -239,6 +241,7 @@ export class Parser {
 
     let posted = "";
     let pages = 0;
+    let parentVersion = "";
     let favorited = "";
     $("#gdd .gdt1").each((_, el) => {
       const label = $(el).text().trim();
@@ -249,6 +252,9 @@ export class Parser {
         pages = parseInt(value, 10) || 0;
       } else if (label === "Favorited:") {
         favorited = value;
+      } else if (label === "Parent:") {
+        parentVersion = $(el).next(".gdt2").find("a").attr("href") ?? "";
+        parentVersion = parentVersion.split("/g/")[1];
       }
     });
 
@@ -269,13 +275,6 @@ export class Parser {
     const ratingVotes = parseInt($("#rating_count").text().trim());
 
     const tagSections: TagSection[] = [];
-    if (category) {
-      tagSections.push({
-        id: "category",
-        title: "Category",
-        tags: [{ id: category.toLowerCase().replaceAll(" ", "_"), title: capitalLetter(category) }],
-      });
-    }
     const languages: string[] = [];
     const characters: MangaInfoPerson[] = [];
     const artists: MangaInfoPerson[] = [];
@@ -305,7 +304,60 @@ export class Parser {
         tagSections.push({ id: namespace, title: capitalLetter(namespace), tags });
       }
     });
+    const relation: MangaInfoRelationSection[] = [];
 
+    if (relationSearch) {
+      const gnd = $("#gnd");
+      const newerVersions = gnd
+        .find("a")
+        .map((_, el) => {
+          const $a = $(el);
+          const href = $a.attr("href") ?? null;
+          const title = $a.text().trim();
+          return {
+            href: href,
+            title: title,
+          };
+        })
+        .get();
+      for (const version of newerVersions) {
+        if (version.href) {
+          const relVersion = version.href.split("/g/")[1];
+          const body = await makeRequest({ url: galleryUrl(relVersion), method: "GET" });
+          const parent = await this.parseMangaDetails(body, false);
+          relation.push({
+            items: [
+              {
+                id: relVersion,
+                imageUrl: parent.thumbnailUrl,
+                title: parent.primaryTitle,
+                subtitle: parent.author,
+              },
+            ],
+            type: "relation",
+            id: "newer",
+            title: "New Version",
+          });
+        }
+      }
+      if (parentVersion && parentVersion.length > 0) {
+        const body = await makeRequest({ url: galleryUrl(parentVersion), method: "GET" });
+        const parent = await this.parseMangaDetails(body, false);
+        relation.push({
+          items: [
+            {
+              id: parentVersion,
+              imageUrl: parent.thumbnailUrl,
+              title: parent.primaryTitle,
+              subtitle: parent.author,
+            },
+          ],
+          type: "relation",
+          id: "parent",
+          title: "Parent",
+        });
+      }
+    }
     const extras: MangaInfoStaffSection[] = [
       {
         type: "staff",
@@ -336,12 +388,13 @@ export class Parser {
       primaryTitle,
       contentRating: ContentRating.ADULT,
       tagGroups: tagSections,
-      extras,
+      extras: [...extras, ...relation],
       additionalInfo: {
         "#title": primaryTitle.split("| ")[1] ?? "",
-        "#pages": pages.toString(),
+        Pages: pages.toString(),
         "#language": languages.join(" | "),
         "#upload": posted,
+        Category: category,
         Favorite: favorited.replaceAll("times", ""),
         Votes: (Number.isNaN(ratingVotes) ? 0 : ratingVotes).toString(),
       },
@@ -353,19 +406,7 @@ export class Parser {
     const $ = cheerio.load(body);
     const items = parseTable($).map((item) => {
       const mangaId = galleryId(item.url);
-      const tagSections: TagSection[] = [
-        {
-          id: "category",
-          title: "Category",
-          tags: [
-            {
-              id: item.category.toLowerCase().replaceAll(" ", "_"),
-              title: capitalLetter(item.category),
-            },
-          ],
-        },
-      ];
-
+      const tagSections: TagSection[] = [];
       const tagsByNamespace = new Map<string, Tag[]>();
       const characters: MangaInfoPerson[] = [];
       const artists: MangaInfoPerson[] = [];
@@ -393,7 +434,7 @@ export class Parser {
           artist: capitalLetter(item.artist),
           rating: item.rating / 5,
           secondaryTitles: [],
-          primaryTitle,
+          primaryTitle: primaryTitle,
           contentRating: ContentRating.ADULT,
           extras: [
             {
@@ -412,9 +453,10 @@ export class Parser {
           tagGroups: tagSections,
           additionalInfo: {
             "#title": primaryTitle.split("| ")[1] ?? "",
-            "#page": (parseInt(item.pages.replaceAll(",", ""), 10) || 0).toString(),
+            Pages: (parseInt(item.pages.replaceAll(",", ""), 10) || 0).toString(),
             "#language": item.lang,
             "#upload": item.date,
+            Category: item.category,
           },
           shareUrl: `${site.domain}/g/${mangaId}`,
         },

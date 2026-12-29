@@ -311,6 +311,11 @@ export function primeGalleryCache(baseUrl: string, p: number, links: string[]) {
   galleryCache.set(`${baseUrl}:${p}`, Promise.resolve(links));
 }
 
+export async function fixTable() {
+  await makeRequest({ url: `${site.domain}/?inline_set=dm_e`, method: "GET" });
+  Application.invalidateDiscoverSections();
+}
+
 function getGalleryLinks(baseUrl: string, p: number): Promise<string[]> {
   const key = `${baseUrl}:${p}`;
   let cached = galleryCache.get(key);
