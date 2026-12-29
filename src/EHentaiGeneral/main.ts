@@ -243,16 +243,22 @@ export class EHentaiGeneralExtension implements ExtensionImpl<typeof basePbConfi
   }
 
   async initialise(): Promise<void> {
-    if (getAutoTableFix()) {
-      await fixTable();
-    }
+    Application.setRedirectHandler(
+      Application.Selector(this as EHentaiGeneralExtension, "redirectHandler"),
+    );
     this.rateLimiter.options.numberOfRequests = getRateLimit();
     this.rateLimiter.registerInterceptor();
     loginManager.loginCookieStorageInterceptor.registerInterceptor();
     this.mainInterceptor.registerInterceptor();
     this.imageInterceptor.registerInterceptor();
-    Application.setRedirectHandler(
-      Application.Selector(this as EHentaiGeneralExtension, "redirectHandler"),
-    );
+    if (getAutoTableFix()) {
+      if (site.requireLogin) {
+        if (loginManager.isLoggedIn()) {
+          await fixTable();
+        }
+      } else {
+        await fixTable();
+      }
+    }
   }
 }

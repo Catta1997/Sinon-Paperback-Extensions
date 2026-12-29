@@ -269,11 +269,12 @@ export class LogInManager {
   }
 
   isLoggedIn(): boolean {
-    const username = (Application.getSecureState(`${site.domain}_username`) as string) ?? "";
-    if (username.length === 0) {
+    const cookies = [...this.loginCookieStorageInterceptor.cookies];
+    const logged = this.checkLoginCookie(cookies);
+    if (!logged) {
       this.logOut();
     }
-    return username.length > 0;
+    return logged;
   }
 
   async logIn(cookies: Cookie[]): Promise<void> {
