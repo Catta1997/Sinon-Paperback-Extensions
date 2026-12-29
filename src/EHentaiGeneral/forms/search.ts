@@ -13,15 +13,18 @@ import {
   TriStateSelectRow,
 } from "@paperback/types";
 import {
-  capitalLetter,
   getDefaultMetadata,
   getLanguageOptions,
   getTypeOptions,
   normalizeLanguageSelection,
+} from "./settings";
+import {
+  type FilterKey,
+  filterKeys,
   type LanguageStatus,
   type SearchMetadata,
-} from "../utils";
-import { type FilterKey, filterKeys, typeFilter } from "../models";
+  typeFilter,
+} from "../models";
 
 // E-Hentai rejects page ranges that are too narrow
 const MIN_MAX_PAGES = 10;
@@ -101,7 +104,7 @@ class EHentaiAdvancedSearchForm extends AdvancedSearchForm {
   override getSections(): FormSectionElement<unknown>[] {
     const inputSections = filterKeys.map((filter) =>
       EditSection(`${filter}`, {
-        header: capitalLetter(filter),
+        header: filter.charAt(0).toUpperCase() + filter.slice(1),
         allowAddition: false,
         allowDeletion: true,
         allowReorder: false,

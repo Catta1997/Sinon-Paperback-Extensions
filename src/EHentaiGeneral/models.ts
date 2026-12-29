@@ -1,5 +1,8 @@
 import { type DiscoverSection, DiscoverSectionType } from "@paperback/types";
 
+/** Domain and login requirement of the website: set once by the extension constructor. */
+export const site = { domain: "", requireLogin: false };
+
 export const discoverSection: Record<string, DiscoverSection> = {
   Featured: {
     id: "Featured",
@@ -27,6 +30,10 @@ export const discoverSection: Record<string, DiscoverSection> = {
   },
 };
 
+/** Paging metadata: the `next=` cursor of the website. */
+export type Metadata = { page: string };
+
+/** A gallery row of a list page. */
 export type MangaElement = {
   title: string;
   image: string;
@@ -174,27 +181,11 @@ export const typeFilter: {
   },
 ];
 
-export interface GalleryInfo {
-  category: string;
-  uploader: {
-    name: string;
-  };
-  posted: string;
-  favs: {
-    text: string;
-  };
-  length: {
-    pages: number;
-  };
-  rating: {
-    average: number;
-    votes: number;
-  };
-  synopsis: string;
-}
+export type LanguageStatus = Record<string, "excluded" | "included">;
+
 export type BaseMetadata = {
   type?: string[];
-  language?: Record<string, "included" | "excluded">;
+  language?: LanguageStatus;
   rating?: number;
   minPages?: number;
   maxPages?: number;
@@ -202,7 +193,6 @@ export type BaseMetadata = {
   expunged?: boolean;
 };
 
-export type FilterKey = (typeof filterKeys)[number];
 export const filterKeys = [
   "artist",
   "character",
@@ -215,44 +205,6 @@ export const filterKeys = [
   "parody",
 ] as const;
 
-interface AniListCharacterNode {
-  name?: {
-    full?: string;
-    native?: string;
-    alternative?: string[];
-  };
-  image?: {
-    large?: string;
-  };
-}
+export type FilterKey = (typeof filterKeys)[number];
 
-export interface AniListMedia {
-  id?: number;
-  title?: { romaji?: string; english?: string; native?: string };
-  coverImage: { large: string };
-  characters?: { nodes?: AniListCharacterNode[] };
-}
-
-export interface AniListStaffNode {
-  name?: { full?: string; native?: string; alternative?: string[] };
-  image?: { large?: string };
-  primaryOccupations?: string[];
-}
-
-/** Something that has an image and one or more (normalized) names to match against. */
-export interface Entry {
-  image: string;
-  names: string[];
-}
-
-export interface Match {
-  image: string;
-  score: number;
-  matchedName: string;
-}
-
-export type RelatedGallery = {
-  mangaId: string;
-  title: string;
-  date?: string;
-};
+export type SearchMetadata = BaseMetadata & Partial<Record<FilterKey, string[]>>;
