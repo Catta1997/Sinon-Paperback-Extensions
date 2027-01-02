@@ -14,8 +14,9 @@ import {
   type SearchResultItem,
   type SourceManga,
   type Request,
+  URL,
 } from "@paperback/types";
-import { APIRequests, MainInterceptor } from "./network";
+import { makeRequest, MainInterceptor } from "./network";
 import { FansubGeneralParsers } from "./parsers";
 import type { BaseMetadata } from "./models";
 import { HttpErrorInterceptor, CloudflareInterceptor } from "paperback-interceptors";
@@ -34,7 +35,6 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
   public english = false;
   public defaultContentRating = ContentRating.EVERYONE;
   parser: FansubGeneralParsers;
-  requestManager: APIRequests;
   mainRateLimiter: BasicRateLimiter;
   mainInterceptor: MainInterceptor;
   httpErrorInterceptor: HttpErrorInterceptor;
@@ -47,7 +47,6 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
     this.defaultContentRating = params.contentRating ?? ContentRating.EVERYONE;
     this.english = params?.english ?? false;
     this.parser = new FansubGeneralParsers();
-    this.requestManager = new APIRequests(this.base_url);
     // Rate limit: Wait 1 sec after 5 requests
     this.mainRateLimiter = new BasicRateLimiter("main", {
       numberOfRequests: 1,
@@ -61,8 +60,15 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
       storage: "stateManager",
     });
   }
-  getMangaDetails(mangaId: string): Promise<SourceManga> {
-    return this.parser.parseMangaDetails(mangaId, this);
+  private apiUrl(...components: string[]): string {
+    const url = new URL(this.base_url);
+    components.forEach((component) => url.addPathComponent(component));
+    return url.toString();
+  }
+
+  async getMangaDetails(mangaId: string): Promise<SourceManga> {
+    const body = await makeRequest({ url: this.apiUrl("comics", mangaId), method: "GET" });
+    return { mangaId, mangaInfo: this.parser.parseMangaDetails(body) };
   }
 
   async initialise(): Promise<void> {
@@ -73,16 +79,26 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
     this.cookieStorageInterceptor.registerInterceptor();
   }
 
-  getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
-    return this.parser.parseChapterDetails(chapter, this);
+  async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+    const body = await makeRequest({ url: this.apiUrl(chapter.chapterId), method: "GET" });
+    return {
+      id: chapter.chapterId,
+      mangaId: chapter.sourceManga.mangaId,
+      pages: this.parser.parsePages(body),
+    };
   }
 
-  getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
-    return this.parser.parseChapters(sourceManga, this);
+  async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
+    const url = this.apiUrl("comics", sourceManga.mangaId);
+    const body = await makeRequest({ url, method: "GET" });
+    return this.parser.parseChapters(body).map((chapter) => ({ ...chapter, sourceManga }));
   }
 
-  getDiscoverSectionItems(section: DiscoverSection): Promise<PagedResults<DiscoverSectionItem>> {
-    return this.parser.parseSectionHome(this, section);
+  async getDiscoverSectionItems(
+    _section: DiscoverSection,
+  ): Promise<PagedResults<DiscoverSectionItem>> {
+    const body = await makeRequest({ url: this.apiUrl("comics"), method: "GET" });
+    return this.parser.parseSectionHome(body);
   }
 
   async getDiscoverSections(): Promise<DiscoverSection[]> {
@@ -113,7 +129,9 @@ abstract class FansubGeneral implements ExtensionImpl<typeof basePbConfig> {
   async getSearchResults(
     query: SearchQuery<BaseMetadata>,
   ): Promise<PagedResults<SearchResultItem>> {
-    return await this.parser.parseSearchResults(query, this);
+    const path = query.title.length > 0 ? "search" : "comics";
+    const body = await makeRequest({ url: this.apiUrl(path, query.title), method: "GET" });
+    return this.parser.parseSearchResults(body);
   }
 }
 

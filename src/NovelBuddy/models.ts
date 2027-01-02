@@ -91,19 +91,6 @@ export type PopularNovel = {
   trending_score: number;
 };
 
-export type PopularChapter = {
-  id: string;
-  url: string;
-  chapter: {
-    id: string;
-    name: string;
-    cv: number;
-    chapter_number: number;
-  };
-  title: { id: string; url: string; name: string; cover: string; cv: number };
-  score: number;
-};
-
 export type SectionResponse<T> = {
   data: { items: T[] };
 };
@@ -124,3 +111,29 @@ export type ListResponse = {
     pagination?: { has_next: boolean };
   };
 };
+
+export const API = "https://api.novelbuddy.me/";
+export const DOMAIN = "https://novelbuddy.me/";
+
+export const STATUS: FilterType[] = [
+  { id: "", value: "All Status" },
+  { id: "ongoing", value: "ongoing" },
+  { id: "completed", value: "Completed" },
+  { id: "hiatus", value: "Hiatus" },
+  { id: "cancelled", value: "Cancelled" },
+];
+
+export const CONTENT_TYPE: FilterType[] = [
+  { id: "", value: "All Types" },
+  { id: "manga", value: "Manga" },
+  { id: "manhwa", value: "Manhwa" },
+  { id: "manhua", value: "Manhua" },
+];
+
+export const DEMOGRAPHIC: FilterType[] = [
+  { id: "", value: "All Types" },
+  { id: "shounen", value: "Shounen" },
+  { id: "shoujo", value: "Shoujo" },
+  { id: "seinen", value: "Seinen" },
+  { id: "josei", value: "Josei" },
+];

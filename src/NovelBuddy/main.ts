@@ -12,18 +12,22 @@ import {
   type SearchResultItem,
   type SortingOption,
   type SourceManga,
+  URL,
 } from "@paperback/types";
 import type basePbConfig from "./pbconfig";
-import { NovelBuddyNetwork } from "./network";
-import { NovelBuddyParser } from "./parser";
-import type {
-  ChapterItem,
-  NovelBuddyMetadata,
-  NovelBuddySearchMetadata,
-  NovelItem,
-} from "./models";
-import NovelBuddyAdvancedSearchForm from "./search";
-import { fetchGenres } from "./filters";
+import { mainInterceptor, mainRateLimiter, makeRequest } from "./network";
+import {
+  parseChapterContent,
+  parseChapters,
+  parseDescription,
+  parseGenres,
+  parseList,
+  parseNextData,
+  parseSearchResults,
+  parseTrending,
+} from "./parsers";
+import { API, DOMAIN, type NovelBuddyMetadata, type NovelBuddySearchMetadata } from "./models";
+import NovelBuddyAdvancedSearchForm from "./forms";
 
 export class NovelBuddyExtension implements ExtensionImpl<typeof basePbConfig> {
   async getDiscoverSections(): Promise<DiscoverSection[]> {
@@ -71,22 +75,24 @@ export class NovelBuddyExtension implements ExtensionImpl<typeof basePbConfig> {
     metadata: NovelBuddyMetadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
     const page = metadata?.page ?? 1;
-    switch (section.id) {
-      case "trending":
-        return this.network.parsePopular("today");
-      case "trending_week":
-        return this.trendingAsSimple(await this.network.parsePopular("week"));
-      case "popular_today":
-        return this.network.parseList("bookmarks", page, "today");
-      case "popular_week":
-        return this.network.parseList("bookmarks", page, "week");
-      case "latest":
-        return this.network.parseList("latest", page);
-      case "new":
-        return this.network.parseList("newest", page);
-      default:
-        return { items: [] };
+    const lists: Record<string, string> = {
+      popular_today: "sort=bookmarks&window=today",
+      popular_week: "sort=bookmarks&window=week",
+      latest: "sort=latest",
+      new: "sort=newest",
+    };
+    if (section.id === "trending" || section.id === "trending_week") {
+      const window = section.id === "trending_week" ? "?window=week" : "";
+      const url = `${API}trending/titles${window}`;
+      const items = parseTrending(await makeRequest({ url, method: "GET" }));
+      return section.id === "trending" ? { items } : this.trendingAsSimple({ items });
     }
+    const list = lists[section.id];
+    if (!list) return { items: [] };
+    const url = `${API}titles/search?${list}&limit=24&page=${page}`;
+    const body = await makeRequest({ url, method: "GET" });
+    const { items, hasNextPage } = parseList(body, section.id === "latest");
+    return { items, metadata: hasNextPage ? { page: page + 1 } : undefined };
   }
 
   /** Trending This Week shows as a regular row, so its items need the regular row type. */
@@ -107,44 +113,47 @@ export class NovelBuddyExtension implements ExtensionImpl<typeof basePbConfig> {
       ),
     };
   }
-  async initialise(): Promise<void> {}
+  async initialise(): Promise<void> {
+    mainRateLimiter.registerInterceptor();
+    mainInterceptor.registerInterceptor();
+  }
 
-  private parser = new NovelBuddyParser();
-  private network = new NovelBuddyNetwork();
   async getAdvancedSearchForm(
     searchQuery: SearchQuery<NovelBuddySearchMetadata>,
   ): Promise<AdvancedSearchForm> {
-    await fetchGenres(this.network);
-    return new NovelBuddyAdvancedSearchForm(searchQuery);
+    const genres = parseGenres(await makeRequest({ url: `${API}genres`, method: "GET" }));
+    return new NovelBuddyAdvancedSearchForm(searchQuery, genres);
   }
+
   async getSearchResults(
     query: SearchQuery<NovelBuddySearchMetadata>,
     metadata: NovelBuddyMetadata | undefined,
     sortingOption: SortingOption,
   ): Promise<PagedResults<SearchResultItem>> {
     const page = metadata?.page ?? 1;
-    let results: SearchResultItem[] = [];
-    const data = await this.network.search(page, query, sortingOption);
-    results = data.data.items.map((item: NovelItem) => ({
-      mangaId: item.url.replace(/^\//, ""),
-      title: item.name,
-      imageUrl: item.cover,
-      contentRating: ContentRating.EVERYONE,
-      mangaInfo: {
-        primaryTitle: item.name,
-        image: item.cover,
-      },
-    }));
-    return {
-      items: results,
-      metadata: data.data.pagination.has_next ? { page: page + 1 } : undefined,
-    };
+    const genres = Object.entries(query.metadata?.genres ?? {});
+    const included = genres.filter(([, status]) => status === "included").map(([id]) => id);
+    const excluded = genres.filter(([, status]) => status === "excluded").map(([id]) => id);
+
+    const url = new URL(`${API}titles/search`);
+    if (query.title.length > 1) url.setQueryItem("q", query.title);
+    url.setQueryItem("limit", "24");
+    url.setQueryItem("page", page.toString());
+    if (included.length > 0) url.setQueryItem("genres", included.join(","));
+    if (excluded.length > 0) url.setQueryItem("exclude", excluded.join(","));
+    url.setQueryItem("status", query.metadata?.status ?? []);
+    url.setQueryItem("demographic", query.metadata?.demographic ?? []);
+    if (sortingOption.id.length > 0) url.setQueryItem("sort", sortingOption.id);
+
+    const body = await makeRequest({ url: url.toString(), method: "GET" });
+    const { items, hasNextPage } = parseSearchResults(body);
+    return { items, metadata: hasNextPage ? { page: page + 1 } : undefined };
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
-    const html = await this.network.getNovel(mangaId);
+    const html = await makeRequest({ url: `${DOMAIN}${mangaId}`, method: "GET" });
 
-    const data = this.parser.parseNextData(html);
+    const data = parseNextData(html);
 
     const manga = data.props.pageProps.initialManga;
     const tags = data.props.pageProps.initialManga.genres;
@@ -167,7 +176,7 @@ export class NovelBuddyExtension implements ExtensionImpl<typeof basePbConfig> {
         contentType: "novel",
         author: manga.authors?.map((a) => a.name).join(", "),
         artist: manga.artists?.map((a) => a.name).join(", "),
-        synopsis: this.parser.parseDescription(manga.summary),
+        synopsis: parseDescription(manga.summary),
         secondaryTitles: [],
         contentRating: ContentRating.EVERYONE,
       },
@@ -177,10 +186,10 @@ export class NovelBuddyExtension implements ExtensionImpl<typeof basePbConfig> {
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
     const id = sourceManga.mangaInfo.additionalInfo?.id ?? "";
     const cv = sourceManga.mangaInfo.additionalInfo?.cv ?? "";
-    const chaptersRequest = await this.network.getChaptersList(id, cv);
-    const chapters = chaptersRequest.data?.chapters ?? [];
+    const url = `${API}titles/${id}/chapters${cv ? `?cv=${cv}` : ""}`;
+    const chapters = parseChapters(await makeRequest({ url, method: "GET" }));
     return chapters
-      .map((chapter: ChapterItem, index: number) => ({
+      .map((chapter, index) => ({
         chapterId: chapter.id,
         sourceManga: sourceManga,
         langCode: "en",
@@ -203,7 +212,9 @@ export class NovelBuddyExtension implements ExtensionImpl<typeof basePbConfig> {
     ];
   }
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
-    const chapterData = await this.network.getChapterPages(chapter.additionalInfo?.url ?? "");
+    const path = (chapter.additionalInfo?.url ?? "").replace("//", "/");
+    const body = await makeRequest({ url: `${DOMAIN}${path}`, method: "GET" });
+    const chapterData = parseChapterContent(body);
 
     return {
       id: chapter.chapterId,

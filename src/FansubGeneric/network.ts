@@ -1,16 +1,4 @@
-import {
-  PaperbackInterceptor,
-  type SearchQuery,
-  URL,
-  type Request,
-  type Response,
-} from "@paperback/types";
-import type {
-  BaseMetadata,
-  ComicDetailResponse,
-  ComicsListResponse,
-  ReadChapterResponse,
-} from "./models";
+import { PaperbackInterceptor, type Request, type Response } from "@paperback/types";
 
 export class MainInterceptor extends PaperbackInterceptor {
   private readonly base_url: string = "";
@@ -35,37 +23,7 @@ export class MainInterceptor extends PaperbackInterceptor {
   }
 }
 
-export class APIRequests {
-  apiBaseUrl: string;
-  constructor(baseUrl: string) {
-    this.apiBaseUrl = baseUrl;
-  }
-
-  /** GET `<apiBaseUrl>/<...pathComponents>` and parse the body as JSON. */
-  private async getJson<T>(...pathComponents: string[]): Promise<T> {
-    const url = new URL(this.apiBaseUrl);
-    pathComponents.forEach((component) => url.addPathComponent(component));
-    const [, data] = await Application.scheduleRequest({ url: url.toString(), method: "GET" });
-    return JSON.parse(Application.arrayBufferToUTF8String(data)) as T;
-  }
-
-  apiSearchResult(query: SearchQuery<BaseMetadata>) {
-    return this.getJson<ComicsListResponse>(
-      query.title.length > 0 ? "search" : "comics",
-      query.title,
-    );
-  }
-
-  apiMangaDetails(mangaId: string) {
-    return this.getJson<ComicDetailResponse>("comics", mangaId);
-  }
-
-  apiLatestComics() {
-    return this.getJson<ComicsListResponse>("comics");
-  }
-
-  async getChapterPages(chapterId: string) {
-    const json = await this.getJson<ReadChapterResponse>(chapterId);
-    return json.chapter.pages;
-  }
+export async function makeRequest(request: Request): Promise<string> {
+  const [, data] = await Application.scheduleRequest(request);
+  return Application.arrayBufferToUTF8String(data);
 }

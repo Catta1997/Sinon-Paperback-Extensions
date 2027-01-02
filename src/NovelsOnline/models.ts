@@ -1,4 +1,4 @@
-import type { JSONObject } from "@paperback/types";
+import type { Chapter, JSONObject } from "@paperback/types";
 
 export interface Metadata extends JSONObject {
   page: number;
@@ -16,10 +16,6 @@ export interface SearchMetadata extends JSONObject {
   completed?: string;
 }
 
-export type ReqInit = {
-  method: string;
-  headers?: {
-    "Content-Type": string;
-  };
-  body?: string;
-};
+export const BASE_URL = "https://novelsonline.org";
+
+export type ParsedChapter = Omit<Chapter, "sourceManga">;

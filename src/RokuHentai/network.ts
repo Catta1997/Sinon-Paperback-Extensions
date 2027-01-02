@@ -1,12 +1,5 @@
-import {
-  PaperbackInterceptor,
-  type SearchQuery,
-  URL,
-  type Request,
-  type Response,
-} from "@paperback/types";
-import { type RokuMetadata, type SearchJson } from "./utils";
-import { DOMAIN } from "./main";
+import { PaperbackInterceptor, type Request, type Response } from "@paperback/types";
+import { DOMAIN } from "./models";
 
 export class MainInterceptor extends PaperbackInterceptor {
   override async interceptRequest(request: Request): Promise<Request> {
@@ -27,20 +20,7 @@ export class MainInterceptor extends PaperbackInterceptor {
   }
 }
 
-export class Requests {
-  async requestSearchResults(query: SearchQuery<{}>, metadata: RokuMetadata) {
-    const page = metadata?.page ?? "";
-    const keyword = query.title;
-    const baseURL: URL = new URL(`${DOMAIN}_search`);
-    if (keyword.length > 0) {
-      baseURL.setQueryItem("q", keyword);
-    }
-    let url = baseURL.toString();
-    const data = await Application.scheduleRequest({
-      url: page.length > 0 ? page : url,
-      method: "GET",
-    });
-    const js = Application.arrayBufferToUTF8String(data[1]);
-    return JSON.parse(js) as SearchJson;
-  }
+export async function makeRequest(request: Request): Promise<string> {
+  const [, data] = await Application.scheduleRequest(request);
+  return Application.arrayBufferToUTF8String(data);
 }

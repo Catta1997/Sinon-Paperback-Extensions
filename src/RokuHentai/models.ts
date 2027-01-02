@@ -1,3 +1,5 @@
+export const DOMAIN = "https://rokuhentai.com/";
+
 export type RokuMetadata = { page: string };
 
 export interface SearchJson {

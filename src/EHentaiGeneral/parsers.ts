@@ -3,7 +3,6 @@ import {
   type DiscoverSectionItem,
   type MangaInfo,
   type MangaInfoPerson,
-  type MangaInfoRelationSection,
   type MangaInfoStaffSection,
   type SearchResultItem,
   type SourceManga,
@@ -11,9 +10,18 @@ import {
   type TagSection,
 } from "@paperback/types";
 import * as cheerio from "cheerio";
+import { distance } from "fastest-levenshtein";
 import { getDefaultMetadata, getHideEmptyFav } from "./forms/settings";
-import { languageAll, type MangaElement, site } from "./models";
-import { galleryUrl, makeRequest } from "./network";
+import {
+  type AniListLookup,
+  type AniListMedia,
+  type AniListPerson,
+  type AniListResponse,
+  type ImageCandidate,
+  languageAll,
+  type MangaElement,
+  site,
+} from "./models";
 
 export function capitalLetter(str: string): string {
   return str
@@ -146,6 +154,48 @@ function parseTable($: cheerio.CheerioAPI): MangaElement[] {
   return results;
 }
 
+/** Lowercase, without accents and punctuation, with the long vowels of romaji unified. */
+const normalizeName = (name: string) =>
+  name
+    .normalize("NFD")
+    .toLowerCase()
+    .replaceAll(/[\u0300-\u036f]/g, "")
+    .replaceAll(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replaceAll(/ou|oo/g, "o")
+    .replaceAll("uu", "u");
+
+/** The image of the most similar candidate, or an empty string below the threshold. */
+function bestImage(name: string, candidates: ImageCandidate[], threshold: number): string {
+  const query = normalizeName(name);
+  const sortWords = (text: string) => text.split(" ").sort().join(" ");
+  let best = { image: "", score: 0 };
+
+  for (const candidate of candidates) {
+    for (const raw of candidate.names) {
+      const other = normalizeName(raw ?? "");
+      if (!query || !other) continue;
+
+      let score: number;
+      if (query === other) score = 1;
+      else if (sortWords(query) === sortWords(other)) score = 0.98;
+      else if (!query.includes(" ") && other.split(" ").includes(query)) score = 0.9;
+      // only whole words, so that short names do not match inside longer words
+      else if (` ${other} `.includes(` ${query} `) || ` ${query} `.includes(` ${other} `))
+        score = 0.82;
+      else score = 1 - distance(query, other) / Math.max(query.length, other.length);
+
+      if (score > best.score) best = { image: candidate.image, score };
+    }
+  }
+  return best.score >= threshold ? best.image : "";
+}
+
+const toCandidate = (person: AniListPerson): ImageCandidate => ({
+  image: person.image?.large ?? "",
+  names: [person.name?.full, ...(person.name?.alternative ?? [])],
+});
+
 function parseDate(input: string) {
   if (!input) return "";
   const [date, time] = input.split(" ");
@@ -154,6 +204,67 @@ function parseDate(input: string) {
 }
 
 export class Parser {
+  /**
+   * A series cover is kept only if one of `characters` is in the cast of that media, as the title
+   * alone can match an unrelated work (such as a game with the name of an anime).
+   * `bodies[n]` answers the lookups of the n-th batch, with the aliases `a0`, `a1`...
+   * Returns `kind:name` -> image url, empty when nothing matches. Unanswered lookups are left out.
+   */
+  parseAniListImages(
+    bodies: string[],
+    batches: AniListLookup[][],
+    characters: string[],
+    threshold: number,
+  ): Map<string, string> {
+    const images = new Map<string, string>();
+    const cast: AniListMedia[] = [];
+
+    bodies.forEach((body, batch) => {
+      const { data } = JSON.parse(body) as AniListResponse;
+      if (!data) throw new Error("AniList returned no data");
+
+      batches[batch].forEach(({ kind, name }, i) => {
+        const result = data[`a${i}`];
+        if (!result) return;
+
+        let candidates: ImageCandidate[];
+        if (kind === "series") {
+          cast.push(...(result.media ?? []));
+          const confirmed = (result.media ?? []).filter((media) => {
+            const mediaCast = (media.characters?.nodes ?? []).map(toCandidate);
+            // any non-empty image: here only the name of the character matters
+            const names = mediaCast.map((person) => ({ ...person, image: "found" }));
+            return characters.some((character) => bestImage(character, names, threshold));
+          });
+          candidates = confirmed.map((media) => ({
+            image: media.coverImage?.large ?? "",
+            names: [media.title?.english, media.title?.romaji],
+          }));
+        } else if (kind === "artist") {
+          candidates = (result.staff ?? [])
+            .filter((staff) => staff.primaryOccupations?.includes("Mangaka"))
+            .map(toCandidate);
+        } else {
+          candidates = (result.characters ?? []).map(toCandidate);
+        }
+        const found = candidates.filter((candidate) => candidate.image);
+        images.set(`${kind}:${name}`, bestImage(name, found, threshold));
+      });
+    });
+
+    // a character of one of the series is more reliable than a search by name only
+    const castCandidates = cast
+      .flatMap((media) => media.characters?.nodes ?? [])
+      .map(toCandidate)
+      .filter((candidate) => candidate.image);
+    for (const name of characters) {
+      // characters already cached are only needed to confirm the series
+      const image = bestImage(name, castCandidates, threshold);
+      if (image) images.set(`character:${name}`, image);
+    }
+    return images;
+  }
+
   parseSearchResults(body: string): { items: SearchResultItem[]; nextPage?: string } {
     const $ = cheerio.load(body);
     const items = parseTable($).map((item) => ({
@@ -227,8 +338,20 @@ export class Parser {
     }));
   }
 
-  /** `shareUrl` is added by the caller, which knows the gallery. */
-  async parseMangaDetails(body: string, relationSearch = true): Promise<MangaInfo> {
+  /** The ids of the newer versions and of the parent of a gallery. */
+  parseRelatedGalleries(body: string): { newer: string[]; parent?: string } {
+    const $ = cheerio.load(body);
+    const id = (href: string | undefined) => href?.split("/g/")[1];
+    const newer = $("#gnd a")
+      .map((_, a) => id($(a).attr("href")))
+      .get()
+      .filter(Boolean);
+    const parentRow = $("#gdd .gdt1").filter((_, el) => $(el).text().trim() === "Parent:");
+    return { newer, parent: id(parentRow.next(".gdt2").find("a").attr("href")) };
+  }
+
+  /** `shareUrl` and the related galleries are added by the caller. */
+  parseMangaDetails(body: string): MangaInfo {
     const $ = cheerio.load(body);
 
     const title = $("#gn").text().trim();
@@ -241,7 +364,6 @@ export class Parser {
 
     let posted = "";
     let pages = 0;
-    let parentVersion = "";
     let favorited = "";
     $("#gdd .gdt1").each((_, el) => {
       const label = $(el).text().trim();
@@ -252,9 +374,6 @@ export class Parser {
         pages = parseInt(value, 10) || 0;
       } else if (label === "Favorited:") {
         favorited = value;
-      } else if (label === "Parent:") {
-        parentVersion = $(el).next(".gdt2").find("a").attr("href") ?? "";
-        parentVersion = parentVersion.split("/g/")[1];
       }
     });
 
@@ -304,60 +423,6 @@ export class Parser {
         tagSections.push({ id: namespace, title: capitalLetter(namespace), tags });
       }
     });
-    const relation: MangaInfoRelationSection[] = [];
-
-    if (relationSearch) {
-      const gnd = $("#gnd");
-      const newerVersions = gnd
-        .find("a")
-        .map((_, el) => {
-          const $a = $(el);
-          const href = $a.attr("href") ?? null;
-          const title = $a.text().trim();
-          return {
-            href: href,
-            title: title,
-          };
-        })
-        .get();
-      for (const version of newerVersions) {
-        if (version.href) {
-          const relVersion = version.href.split("/g/")[1];
-          const body = await makeRequest({ url: galleryUrl(relVersion), method: "GET" });
-          const parent = await this.parseMangaDetails(body, false);
-          relation.push({
-            items: [
-              {
-                id: relVersion,
-                imageUrl: parent.thumbnailUrl,
-                title: parent.primaryTitle,
-                subtitle: parent.author,
-              },
-            ],
-            type: "relation",
-            id: "newer",
-            title: "New Version",
-          });
-        }
-      }
-      if (parentVersion && parentVersion.length > 0) {
-        const body = await makeRequest({ url: galleryUrl(parentVersion), method: "GET" });
-        const parent = await this.parseMangaDetails(body, false);
-        relation.push({
-          items: [
-            {
-              id: parentVersion,
-              imageUrl: parent.thumbnailUrl,
-              title: parent.primaryTitle,
-              subtitle: parent.author,
-            },
-          ],
-          type: "relation",
-          id: "parent",
-          title: "Parent",
-        });
-      }
-    }
     const extras: MangaInfoStaffSection[] = [
       {
         type: "staff",
@@ -388,7 +453,7 @@ export class Parser {
       primaryTitle,
       contentRating: ContentRating.ADULT,
       tagGroups: tagSections,
-      extras: [...extras, ...relation],
+      extras,
       additionalInfo: {
         "#title": primaryTitle.split("| ")[1] ?? "",
         Pages: pages.toString(),

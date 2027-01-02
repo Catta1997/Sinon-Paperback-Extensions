@@ -1,3 +1,5 @@
+export const DOMAIN = "https://hentaihand.com/";
+
 export interface TagInfo {
   id: number;
   name: string;

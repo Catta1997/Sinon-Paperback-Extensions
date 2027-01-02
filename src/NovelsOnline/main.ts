@@ -11,15 +11,17 @@ import {
   type SourceManga,
 } from "@paperback/types";
 
-import { Parser } from "./parser";
-import type { Metadata, SearchMetadata } from "./models";
+import {
+  parseChapterContent,
+  parseChapters,
+  parseMangaDetails,
+  parsePopular,
+  parseSearchResults,
+} from "./parsers";
+import { BASE_URL, type Metadata, type SearchMetadata } from "./models";
 import { CloudflareInterceptor, HttpErrorInterceptor } from "paperback-interceptors";
-import { MainInterceptor } from "./network";
+import { mainRateLimiter, MainInterceptor, makeRequest } from "./network";
 import type basePbConfig from "./pbconfig";
-
-const parser = new Parser();
-
-export const BASE_URL = "https://novelsonline.org";
 
 export class NovelsOnlineExtension implements ExtensionImpl<typeof basePbConfig> {
   mainInterceptor = new MainInterceptor("main");
@@ -41,33 +43,53 @@ export class NovelsOnlineExtension implements ExtensionImpl<typeof basePbConfig>
     metadata?: Metadata,
   ): Promise<PagedResults<DiscoverSectionItem>> {
     switch (section.id) {
-      case "popular":
-        return parser.parsePopular(metadata);
+      case "popular": {
+        const page = metadata?.page ?? 1;
+        const body = await makeRequest({ url: `${BASE_URL}/top-novel/${page}`, method: "GET" });
+        const items = parsePopular(body);
+        return { items, metadata: items.length > 0 ? { page: page + 1 } : undefined };
+      }
       default:
         return { items: [] };
     }
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
-    return parser.parseMangaDetails(mangaId);
+    const body = await makeRequest({ url: `${BASE_URL}${mangaId}`, method: "GET" });
+    return { mangaId, mangaInfo: parseMangaDetails(body) };
   }
 
   async getSearchResults(
     query: SearchQuery<SearchMetadata>,
-    metadata?: Metadata,
   ): Promise<PagedResults<SearchResultItem>> {
-    return parser.parseSearch(query, metadata);
+    const body = await makeRequest({
+      url: `${BASE_URL}/detailed-search`,
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `keyword=${encodeURIComponent(query.title)}&search=1`,
+    });
+    return { items: parseSearchResults(body) };
   }
 
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
-    return parser.parseChapters(sourceManga);
+    const url = `${BASE_URL}${sourceManga.mangaId}`;
+    const body = await makeRequest({ url, method: "GET" });
+    return parseChapters(body).map((chapter) => ({ ...chapter, sourceManga }));
   }
 
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
-    return parser.parseChapter(chapter);
+    const url = `${BASE_URL}${chapter.chapterId}`;
+    const content = parseChapterContent(await makeRequest({ url, method: "GET" }));
+    return {
+      type: "html",
+      id: chapter.chapterId,
+      mangaId: chapter.sourceManga.mangaId,
+      html: `<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body>${content}</body></html>`,
+    };
   }
 
   async initialise(): Promise<void> {
+    mainRateLimiter.registerInterceptor();
     this.mainInterceptor.registerInterceptor();
     this.cloudflareInterceptor.registerInterceptor();
     this.httpInterceptor.registerInterceptor();

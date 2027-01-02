@@ -7,13 +7,20 @@ import {
   SelectRow,
   TriStateSelectRow,
 } from "@paperback/types";
-import type { NovelBuddySearchMetadata } from "./models";
-import { CONTENT_TYPE, DEMOGRAPHIC, GENRES, STATUS } from "./filters";
+import {
+  CONTENT_TYPE,
+  DEMOGRAPHIC,
+  type FilterType,
+  type NovelBuddySearchMetadata,
+  STATUS,
+} from "./models";
 
 class NovelBuddyAdvancedSearchForm extends AdvancedSearchForm {
   private searchMetadata: NovelBuddySearchMetadata;
-  constructor(searchQuery: SearchQuery<NovelBuddySearchMetadata>) {
+  private genres: FilterType[];
+  constructor(searchQuery: SearchQuery<NovelBuddySearchMetadata>, genres: FilterType[]) {
     super();
+    this.genres = genres;
     if (searchQuery.metadata !== undefined) {
       this.searchMetadata = searchQuery.metadata;
     } else {
@@ -103,7 +110,7 @@ class NovelBuddyAdvancedSearchForm extends AdvancedSearchForm {
         value: this.searchMetadata.genres ? this.searchMetadata.genres : {},
         allowEmptySelection: true,
         allowExclusion: true,
-        items: GENRES.map((x) => ({ id: x.id, title: x.value })),
+        items: this.genres.map((x) => ({ id: x.id, title: x.value })),
         onValueChange: Application.Selector(
           this as NovelBuddyAdvancedSearchForm,
           "handleGenreChange",

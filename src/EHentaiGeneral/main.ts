@@ -11,6 +11,7 @@ import {
   type ManagedCollectionChange,
   type ManagedCollectionChangeFailure,
   type ManagedCollectionItems,
+  type MangaInfo,
   type PagedResults,
   type PaperbackInterceptor,
   type Request,
@@ -23,17 +24,31 @@ import {
 import { basePbConfig } from "./config";
 import EHentaiAdvancedSearchForm from "./forms/search";
 import {
+  getAniListFallback,
+  getAniListImages,
+  getAniListThreshold,
   getAutoTableFix,
   getDefaultMetadata,
   getRateLimit,
   sections,
   SettingsForm,
 } from "./forms/settings";
-import { type Metadata, type SearchMetadata, site } from "./models";
+import {
+  ANILIST_API,
+  ANILIST_BATCH_SIZE,
+  ANILIST_FIELDS,
+  ANILIST_LIMITS,
+  type AniListKind,
+  type AniListLookup,
+  type Metadata,
+  type SearchMetadata,
+  site,
+} from "./models";
 import {
   clearGalleryCache,
   fixTable,
   galleryUrl,
+  getAniListCache,
   ImageURLInterceptor,
   loginManager,
   MainInterceptor,
@@ -42,6 +57,7 @@ import {
   rateLimiter,
   searchUrl,
   sectionUrl,
+  setAniListCache,
 } from "./network";
 import { Parser, parseGalleryPage } from "./parsers";
 
@@ -109,10 +125,108 @@ export class EHentaiGeneralExtension implements ExtensionImpl<typeof basePbConfi
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
     const body = await makeRequest({ url: galleryUrl(mangaId), method: "GET" });
-    return {
-      mangaId,
-      mangaInfo: { ...(await this.parser.parseMangaDetails(body)), shareUrl: galleryUrl(mangaId) },
+    const mangaInfo = this.parser.parseMangaDetails(body);
+
+    const { newer, parent } = this.parser.parseRelatedGalleries(body);
+    const related = newer.map((id) => ({ id, section: "newer", title: "New Version" }));
+    if (parent) related.push({ id: parent, section: "parent", title: "Parent" });
+    for (const { id, section, title } of related) {
+      const page = await makeRequest({ url: galleryUrl(id), method: "GET" });
+      const info = this.parser.parseMangaDetails(page);
+      const item = {
+        id,
+        imageUrl: info.thumbnailUrl,
+        title: info.primaryTitle,
+        subtitle: info.author,
+      };
+      mangaInfo.extras?.push({ type: "relation", id: section, title, items: [item] });
+    }
+
+    if (getAniListImages()) await this.addAniListImages(mangaInfo);
+    return { mangaId, mangaInfo: { ...mangaInfo, shareUrl: galleryUrl(mangaId) } };
+  }
+
+  /** Adds the AniList images to the characters, artists and parodies of a gallery. */
+  protected async addAniListImages(mangaInfo: MangaInfo): Promise<void> {
+    const kinds: Record<string, AniListKind> = {
+      parody: "series",
+      character: "character",
+      artist: "artist",
     };
+    const people = (mangaInfo.extras ?? []).flatMap((section) =>
+      section.type === "staff"
+        ? section.items.map(({ staff }) => ({
+            staff,
+            kind: kinds[section.id],
+            name: staff.title.split("|")[0].trim(),
+          }))
+        : [],
+    );
+
+    const cache = getAniListCache();
+    const missing = people.filter(({ kind, name }) => !cache[`${kind}:${name}`]);
+    const characters = people.filter((p) => p.kind === "character").map((p) => p.name);
+    const hasMissingCharacters = missing.some((p) => p.kind === "character");
+    const fallback = getAniListFallback();
+
+    // the series are also needed for their cast, even when their cover is already cached
+    const lookups: AniListLookup[] = [
+      ...people.filter(
+        (p) => p.kind === "series" && (hasMissingCharacters || !cache[`series:${p.name}`]),
+      ),
+      ...missing.filter((p) => p.kind === "artist" || (p.kind === "character" && fallback)),
+    ];
+    const batches: AniListLookup[][] = [];
+    const limited = (Object.keys(ANILIST_LIMITS) as AniListKind[]).flatMap((kind) =>
+      lookups.filter((lookup) => lookup.kind === kind).slice(0, ANILIST_LIMITS[kind]),
+    );
+    for (let i = 0; i < limited.length; i += ANILIST_BATCH_SIZE) {
+      batches.push(limited.slice(i, i + ANILIST_BATCH_SIZE));
+    }
+
+    // The images are optional: if AniList fails the details are still shown without them, and
+    // nothing is cached, so the search is repeated the next time.
+    try {
+      const bodies = await Promise.all(
+        batches.map((batch) => {
+          const declarations = batch.map((_, i) => `$v${i}: String`).join(", ");
+          const fields = batch.map(
+            ({ kind }, i) => `a${i}: ${ANILIST_FIELDS[kind].replace("$name", `$v${i}`)}`,
+          );
+          return makeRequest({
+            url: ANILIST_API,
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({
+              query: `query (${declarations}) { ${fields.join(" ")} }`,
+              variables: Object.fromEntries(batch.map(({ name }, i) => [`v${i}`, name])),
+            }),
+          });
+        }),
+      );
+      const images = this.parser.parseAniListImages(
+        bodies,
+        batches,
+        characters,
+        getAniListThreshold(),
+      );
+      for (const [key, image] of images) {
+        // Misses are not cached for series, which another gallery may confirm with its characters,
+        // nor for characters without the fallback, which may be in the cast of another series.
+        // A character already cached is not replaced by a miss.
+        const cacheMiss = key.startsWith("artist:") || (key.startsWith("character:") && fallback);
+        if (image || (cacheMiss && !cache[key])) {
+          cache[key] = { image, savedAt: Date.now() };
+        }
+      }
+      if (images.size > 0) setAniListCache(cache);
+    } catch {
+      // the cached images are still used
+    }
+
+    for (const { staff, kind, name } of people) {
+      staff.imageUrl = cache[`${kind}:${name}`]?.image ?? "";
+    }
   }
 
   async getAdvancedSearchForm(
