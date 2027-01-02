@@ -1,5 +1,5 @@
 {
-  "buildTime": "2027-01-02T14:57:45.630Z",
+  "buildTime": "2027-01-02T15:09:16.091Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -11,8 +11,8 @@
   "sources": [
     {
       "name": "BlueSolo",
-      "description": "Extension that pulls manga from BlueSolo.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from bluesolo.org.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "fr",
       "capabilities": [
@@ -26,6 +26,21 @@
           "label": "French 🇫🇷",
           "textColor": "#ffffff",
           "backgroundColor": "#2865ea"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
@@ -39,8 +54,8 @@
     },
     {
       "name": "EHentai",
-      "description": "Extension that pulls content from EHentai.org",
-      "version": "1.5.2",
+      "description": "Extension that pulls content from e-hentai.org.",
+      "version": "1.6.0",
       "icon": "icon.png",
       "language": "multi",
       "contentRating": "ADULT",
@@ -51,7 +66,33 @@
         1,
         8
       ],
-      "badges": [],
+      "badges": [
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Best Images",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#15803d"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Doujinshi",
+          "textColor": "#000000",
+          "backgroundColor": "#a855f7"
+        },
+        {
+          "label": "Webtoon",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#5b21b6"
+        }
+      ],
       "developers": [
         {
           "name": "Catta1997",
@@ -62,8 +103,8 @@
     },
     {
       "name": "ExHentai",
-      "description": "Extension that pulls content from ExHentai.org\nRequire a login to work",
-      "version": "1.5.2",
+      "description": "Extension that pulls content from exhentai.org.\nRequires a login to work.",
+      "version": "1.6.0",
       "icon": "icon.png",
       "language": "multi",
       "contentRating": "ADULT",
@@ -74,7 +115,33 @@
         1,
         8
       ],
-      "badges": [],
+      "badges": [
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Best Images",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#15803d"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Doujinshi",
+          "textColor": "#000000",
+          "backgroundColor": "#a855f7"
+        },
+        {
+          "label": "Webtoon",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#5b21b6"
+        }
+      ],
       "developers": [
         {
           "name": "Catta1997",
@@ -85,8 +152,8 @@
     },
     {
       "name": "FMTeam",
-      "description": "Extension that pulls manga from FMTeam.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from fmteam.fr.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "fr",
       "capabilities": [
@@ -100,6 +167,21 @@
           "label": "French 🇫🇷",
           "textColor": "#ffffff",
           "backgroundColor": "#2865ea"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
@@ -113,8 +195,8 @@
     },
     {
       "name": "GTOTheGreatSite",
-      "description": "Extension that pulls manga from GTOTheGreatSite.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from reader.gtothegreatsite.net.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
@@ -128,6 +210,21 @@
           "label": "Italian 🇮🇹",
           "textColor": "#ffffff",
           "backgroundColor": "#28eac2"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
@@ -141,8 +238,8 @@
     },
     {
       "name": "HNI-scantrad",
-      "description": "Extension that pulls manga from HNI-scantrad.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from hni-scantrad.net.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "en",
       "capabilities": [
@@ -151,7 +248,28 @@
         64,
         16
       ],
-      "badges": [],
+      "badges": [
+        {
+          "label": "Italian 🇮🇹",
+          "textColor": "#ffffff",
+          "backgroundColor": "#28eac2"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
+        }
+      ],
       "developers": [
         {
           "name": "Catta1997",
@@ -163,8 +281,8 @@
     },
     {
       "name": "HastaTeam",
-      "description": "Extension that pulls manga from HastaTeam.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from reader.hastateam.com.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
@@ -178,6 +296,21 @@
           "label": "Italian 🇮🇹",
           "textColor": "#ffffff",
           "backgroundColor": "#28eac2"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
@@ -191,8 +324,8 @@
     },
     {
       "name": "HastaTeamDDT",
-      "description": "Extension that pulls manga from HastaTeamDDT.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from ddt.hastateam.com.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
@@ -206,6 +339,21 @@
           "label": "Italian 🇮🇹",
           "textColor": "#ffffff",
           "backgroundColor": "#28eac2"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
@@ -219,8 +367,8 @@
     },
     {
       "name": "HentaiHand",
-      "description": "Extension that pulls content from HentaiHand",
-      "version": "1.0.0-alpha.6",
+      "description": "Extension that pulls content from hentaihand.com.",
+      "version": "1.0.0-alpha.7",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "ADULT",
@@ -229,7 +377,33 @@
         1,
         16
       ],
-      "badges": [],
+      "badges": [
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Good Images",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Aggregator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1d4ed8"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Doujinshi",
+          "textColor": "#000000",
+          "backgroundColor": "#a855f7"
+        }
+      ],
       "developers": [
         {
           "name": "Catta1997",
@@ -240,8 +414,8 @@
     },
     {
       "name": "LupiTeam",
-      "description": "Extension that pulls manga from LupiTeam.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from lupiteam.net.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
@@ -255,6 +429,21 @@
           "label": "Italian 🇮🇹",
           "textColor": "#ffffff",
           "backgroundColor": "#28eac2"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
@@ -268,8 +457,9 @@
     },
     {
       "name": "NovelBuddy",
-      "description": "Extension that pulls content from NovelBuddy.",
-      "version": "1.0.8",
+      "description": "Extension that pulls content from novelbuddy.me.",
+      "version": "1.0.9",
+      "language": "en",
       "icon": "icon.png",
       "contentRating": "SAFE",
       "capabilities": [
@@ -279,9 +469,19 @@
       ],
       "badges": [
         {
-          "label": "Novel",
-          "textColor": "#ffffff",
-          "backgroundColor": "#3baf4b"
+          "label": "Aggregator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1d4ed8"
+        },
+        {
+          "label": "Web Novel",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#9333ea"
+        },
+        {
+          "label": "Light Novel",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#7c3aed"
         }
       ],
       "developers": [
@@ -294,8 +494,9 @@
     },
     {
       "name": "NovelsOnline",
-      "description": "Extension that pulls content from NovelsOnline.",
-      "version": "1.0.4",
+      "description": "Extension that pulls content from novelsonline.org.",
+      "version": "1.0.5",
+      "language": "en",
       "icon": "icon.png",
       "contentRating": "SAFE",
       "capabilities": [
@@ -305,9 +506,19 @@
       ],
       "badges": [
         {
-          "label": "Novel",
-          "textColor": "#ffffff",
-          "backgroundColor": "#3baf4b"
+          "label": "Aggregator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1d4ed8"
+        },
+        {
+          "label": "Web Novel",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#9333ea"
+        },
+        {
+          "label": "Light Novel",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#7c3aed"
         }
       ],
       "developers": [
@@ -320,8 +531,9 @@
     },
     {
       "name": "OmegaScans",
-      "description": "Extension that pulls content from Omegascans.org",
-      "version": "1.0.0-alpha.4",
+      "description": "Extension that pulls content from omegascans.org.",
+      "version": "1.0.0-alpha.5",
+      "language": "en",
       "icon": "icon.png",
       "contentRating": "ADULT",
       "capabilities": [
@@ -329,7 +541,33 @@
         1,
         4
       ],
-      "badges": [],
+      "badges": [
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Good Images",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Aggregator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1d4ed8"
+        },
+        {
+          "label": "Webtoon",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#5b21b6"
+        },
+        {
+          "label": "Web Novel",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#9333ea"
+        }
+      ],
       "developers": [
         {
           "name": "Catta1997",
@@ -340,8 +578,8 @@
     },
     {
       "name": "PhoenixScans",
-      "description": "Extension that pulls manga from PhoenixScans.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from phoenixscans.com.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
@@ -355,6 +593,21 @@
           "label": "Italian 🇮🇹",
           "textColor": "#ffffff",
           "backgroundColor": "#28eac2"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
@@ -368,8 +621,9 @@
     },
     {
       "name": "RokuHentai",
-      "description": "Extension that pulls content from RokuHentai.com",
-      "version": "1.0.0-alpha.7",
+      "description": "Extension that pulls content from rokuhentai.com.",
+      "version": "1.0.0-alpha.8",
+      "language": "multi",
       "icon": "icon.png",
       "contentRating": "ADULT",
       "capabilities": [
@@ -377,7 +631,23 @@
         1,
         16
       ],
-      "badges": [],
+      "badges": [
+        {
+          "label": "Aggregator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1d4ed8"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Doujinshi",
+          "textColor": "#000000",
+          "backgroundColor": "#a855f7"
+        }
+      ],
       "developers": [
         {
           "name": "Catta1997",
@@ -388,8 +658,8 @@
     },
     {
       "name": "TuttoAnimeManga",
-      "description": "Extension that pulls manga from TuttoAnimeManga.",
-      "version": "1.0.5",
+      "description": "Extension that pulls content from tuttoanimemanga.net.",
+      "version": "1.0.6",
       "icon": "icon.png",
       "language": "it",
       "capabilities": [
@@ -403,6 +673,21 @@
           "label": "Italian 🇮🇹",
           "textColor": "#ffffff",
           "backgroundColor": "#28eac2"
+        },
+        {
+          "label": "Manga",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#4c1d95"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        },
+        {
+          "label": "Scanlator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1e3a8a"
         }
       ],
       "developers": [
