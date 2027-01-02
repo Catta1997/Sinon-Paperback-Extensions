@@ -1,9 +1,11 @@
 import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/types";
+import { ContentFormatBadge, ContentSourceBadge } from "@inkdex/extension-badges";
 
 export default {
   name: "NovelsOnline",
-  description: "Extension that pulls content from NovelsOnline.",
-  version: "1.0.4",
+  description: "Extension that pulls content from novelsonline.org.",
+  version: "1.0.5",
+  language: "en",
   icon: "icon.png",
   contentRating: ContentRating.EVERYONE,
   capabilities: [
@@ -12,11 +14,9 @@ export default {
     SourceIntents.CHAPTER_PROVIDING,
   ],
   badges: [
-    {
-      label: "Novel",
-      textColor: "#ffffff",
-      backgroundColor: "#3baf4b",
-    },
+    ContentSourceBadge.Aggregator,
+    ContentFormatBadge.WebNovel,
+    ContentFormatBadge.LightNovel,
   ],
   developers: [
     {

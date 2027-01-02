@@ -1,29 +1,26 @@
 import {
   type Chapter,
-  type ChapterDetails,
   ContentRating,
-  type DiscoverSection,
   type DiscoverSectionItem,
   type MangaInfo,
   type PagedResults,
-  type SearchQuery,
   type SearchResultItem,
-  type SourceManga,
   type Tag,
   type TagSection,
 } from "@paperback/types";
-import FansubGeneral from "./main";
-import type { BaseMetadata, ComicListItem } from "./models";
+import type {
+  ComicDetailResponse,
+  ComicListItem,
+  ComicsListResponse,
+  ReadChapterResponse,
+} from "./models";
 
 const toContentRating = (adult: number) =>
   adult == 1 ? ContentRating.ADULT : ContentRating.EVERYONE;
 
 export class FansubGeneralParsers {
-  async parseSearchResults(
-    query: SearchQuery<BaseMetadata>,
-    source: FansubGeneral,
-  ): Promise<PagedResults<SearchResultItem>> {
-    const json = await source.requestManager.apiSearchResult(query);
+  parseSearchResults(body: string): PagedResults<SearchResultItem> {
+    const json = JSON.parse(body) as ComicsListResponse;
     return {
       items: json.comics.map((comic: ComicListItem) => ({
         mangaId: comic.slug,
@@ -34,8 +31,8 @@ export class FansubGeneralParsers {
     };
   }
 
-  async parseMangaDetails(mangaid: string, source: FansubGeneral): Promise<SourceManga> {
-    const { comic } = await source.requestManager.apiMangaDetails(mangaid);
+  parseMangaDetails(body: string): MangaInfo {
+    const { comic } = JSON.parse(body) as ComicDetailResponse;
     const genres: Tag[] = comic.genres.map((tag) => ({
       id: tag.slug,
       title: tag.name,
@@ -53,14 +50,13 @@ export class FansubGeneralParsers {
       rating: comic.rating / 10,
       tagGroups: tagSection,
     };
-    return { mangaId: mangaid, mangaInfo: info };
+    return info;
   }
 
-  async parseChapters(sourceManga: SourceManga, source: FansubGeneral): Promise<Chapter[]> {
-    const { comic } = await source.requestManager.apiMangaDetails(sourceManga.mangaId);
+  parseChapters(body: string): Omit<Chapter, "sourceManga">[] {
+    const { comic } = JSON.parse(body) as ComicDetailResponse;
     return comic.chapters.map((chapter) => ({
       chapterId: chapter.url,
-      sourceManga: sourceManga,
       langCode: chapter.language,
       chapNum: chapter.chapter ?? 0,
       title: chapter.title ?? chapter.full_title ?? "",
@@ -70,11 +66,8 @@ export class FansubGeneralParsers {
     }));
   }
 
-  async parseSectionHome(
-    source: FansubGeneral,
-    _section: DiscoverSection,
-  ): Promise<PagedResults<DiscoverSectionItem>> {
-    const json = await source.requestManager.apiLatestComics();
+  parseSectionHome(body: string): PagedResults<DiscoverSectionItem> {
+    const json = JSON.parse(body) as ComicsListResponse;
     const items: DiscoverSectionItem[] = json.comics.map((manga) => ({
       type: "chapterUpdatesCarouselItem",
       mangaId: manga.slug,
@@ -88,12 +81,7 @@ export class FansubGeneralParsers {
     return { items: items };
   }
 
-  async parseChapterDetails(chapter: Chapter, source: FansubGeneral): Promise<ChapterDetails> {
-    const pages = await source.requestManager.getChapterPages(chapter.chapterId);
-    return {
-      id: chapter.chapterId,
-      mangaId: chapter.sourceManga.mangaId,
-      pages: pages,
-    };
+  parsePages(body: string): string[] {
+    return (JSON.parse(body) as ReadChapterResponse).chapter.pages;
   }
 }

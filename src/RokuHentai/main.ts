@@ -10,15 +10,13 @@ import {
   type SearchResultItem,
   type SourceManga,
   type ExtensionImpl,
+  URL,
 } from "@paperback/types";
-import { MainInterceptor } from "./network";
-import { Parser } from "./parsers";
-import { type RokuMetadata } from "./utils";
+import { MainInterceptor, makeRequest } from "./network";
+import { parseMangaDetails, parseSearchResults } from "./parsers";
+import { DOMAIN, type RokuMetadata } from "./models";
 import { CloudflareInterceptor, HttpErrorInterceptor } from "paperback-interceptors";
 import type basePbConfig from "./pbconfig";
-
-export const DOMAIN = "https://rokuhentai.com/";
-const parser = new Parser();
 
 export class RokuHentaiExtension implements ExtensionImpl<typeof basePbConfig> {
   mainRateLimiter = new BasicRateLimiter("main", {
@@ -53,23 +51,35 @@ export class RokuHentaiExtension implements ExtensionImpl<typeof basePbConfig> {
     }
   }
 
-  getMangaDetails(mangaId: string): Promise<SourceManga> {
-    return parser.parseMangaDetails(mangaId);
+  async getMangaDetails(mangaId: string): Promise<SourceManga> {
+    const body = await makeRequest({ url: `${DOMAIN}${mangaId}`, method: "GET" });
+    const thumbnailUrl = `${DOMAIN}_images/cover-thumbnails/${mangaId}.jpg`;
+    return { mangaId, mangaInfo: { ...parseMangaDetails(body), thumbnailUrl } };
   }
 
-  getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
-    return parser.parseChapterDetails(chapter);
+  async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+    const mangaId = chapter.sourceManga.mangaId;
+    const count = Number(chapter.sourceManga.mangaInfo.additionalInfo?.pages ?? 0);
+    const pages = Array.from(
+      { length: count },
+      (_, page) => `${DOMAIN}_images/pages/${mangaId}/${page}.jpg`,
+    );
+    return { id: chapter.chapterId, mangaId, pages };
   }
 
-  getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
-    return parser.parseChapters(sourceManga);
+  async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
+    return [{ chapterId: sourceManga.mangaId, sourceManga, langCode: "", chapNum: 1 }];
   }
 
-  getSearchResults(
+  async getSearchResults(
     query: SearchQuery<{}>,
-    metadata: RokuMetadata,
+    metadata: RokuMetadata | undefined,
   ): Promise<PagedResults<SearchResultItem>> {
-    return parser.parseSearchResult(query, metadata);
+    const search = new URL(`${DOMAIN}_search`);
+    if (query.title.length > 0) search.setQueryItem("q", query.title);
+    const url = metadata?.page || search.toString();
+    const { items, next } = parseSearchResults(await makeRequest({ url, method: "GET" }));
+    return { items, metadata: next !== null ? { page: next } : undefined };
   }
 }
 

@@ -10,13 +10,13 @@ import {
   type SearchQuery,
   type SearchResultItem,
   type SourceManga,
+  URL,
 } from "@paperback/types";
-import { DOMAIN, MainInterceptor } from "./network";
-import { JsonParser } from "./parsers";
+import { MainInterceptor, makeRequest } from "./network";
+import { parseChapterDetails, parseMangaDetails, parseSearchResults } from "./parsers";
+import { DOMAIN } from "./models";
 import { CloudflareInterceptor, HttpErrorInterceptor } from "paperback-interceptors";
 import type basePbConfig from "./pbconfig";
-
-const parse = new JsonParser();
 
 export class HentaiHandExtension implements ExtensionImpl<typeof basePbConfig> {
   mainRateLimiter = new BasicRateLimiter("main", {
@@ -51,19 +51,32 @@ export class HentaiHandExtension implements ExtensionImpl<typeof basePbConfig> {
     }
   }
 
-  getSearchResults(query: SearchQuery<{}>): Promise<PagedResults<SearchResultItem>> {
-    return parse.parseSearchResults(query);
+  async getSearchResults(query: SearchQuery<{}>): Promise<PagedResults<SearchResultItem>> {
+    const url = new URL(`${DOMAIN}api`).addPathComponent("comics");
+    if (query.title.length > 0) url.setQueryItem("q", query.title);
+    url.setQueryItem("per_page", "100");
+    url.setQueryItem("page", "1");
+    const body = await makeRequest({ url: url.toString(), method: "GET" });
+    return { items: parseSearchResults(body) };
   }
 
-  getMangaDetails(mangaId: string): Promise<SourceManga> {
-    return parse.parseMangaDetails(mangaId);
+  async getMangaDetails(mangaId: string): Promise<SourceManga> {
+    const url = new URL(`${DOMAIN}api`).addPathComponent("comics").addPathComponent(mangaId);
+    const body = await makeRequest({ url: url.toString(), method: "GET" });
+    return { mangaId, mangaInfo: parseMangaDetails(body) };
   }
 
-  getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
-    return parse.parseChapters(sourceManga);
+  async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
+    return [{ chapterId: sourceManga.mangaId, sourceManga, langCode: "", chapNum: 1 }];
   }
-  getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
-    return parse.parseChapterDetails(chapter.chapterId);
+
+  async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+    const url = new URL(`${DOMAIN}api`)
+      .addPathComponent("comics")
+      .addPathComponent(chapter.chapterId)
+      .addPathComponent("images");
+    const body = await makeRequest({ url: url.toString(), method: "GET" });
+    return { id: chapter.chapterId, ...parseChapterDetails(body) };
   }
 }
 

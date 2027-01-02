@@ -15,7 +15,16 @@ import {
   getGlobalLanguages,
   getTypes,
 } from "./forms/settings";
-import { filterKeys, type LanguageStatus, type SearchMetadata, site } from "./models";
+import {
+  ANILIST_API,
+  ANILIST_CACHE_MAX_ENTRIES,
+  ANILIST_CACHE_TTL,
+  type AniListImageCache,
+  filterKeys,
+  type LanguageStatus,
+  type SearchMetadata,
+  site,
+} from "./models";
 import { parseGalleryPage } from "./parsers";
 
 export const rateLimiter = new BasicRateLimiter("main", {
@@ -25,12 +34,7 @@ export const rateLimiter = new BasicRateLimiter("main", {
 });
 
 export async function makeRequest(request: Request): Promise<string> {
-  const [response, buffer] = await Application.scheduleRequest(request);
-
-  if (response.status < 200 || response.status >= 300) {
-    throw new Error(`Request to ${request.url} failed with status ${response.status}`);
-  }
-
+  const [, buffer] = await Application.scheduleRequest(request);
   return Application.arrayBufferToUTF8String(buffer);
 }
 
@@ -140,6 +144,10 @@ export class MainInterceptor extends PaperbackInterceptor {
     if (Application.filterAdultTitles || Application.filterMatureTitles) {
       throw new Error("Content of this extension are hidden. Check Paperback content settings");
     }
+    // AniList must not receive the cookies of the website
+    if (request.url === ANILIST_API) {
+      return request;
+    }
     if (this.isImageUrl(request.url)) {
       if (request.headers && request.headers["nl-link"]) {
         if (request.headers["first"]) {
@@ -186,6 +194,9 @@ export class MainInterceptor extends PaperbackInterceptor {
     }
     if (request.url.includes(galleryPrefix()) && response.status === 404) {
       throw new Error("This Content is no More Available");
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`Request to ${request.url} failed with status ${response.status}`);
     }
     if (request.cookies?.["igneous"]?.toLowerCase() === "mystery") {
       delete request.cookies["igneous"];
@@ -330,4 +341,28 @@ function getGalleryLinks(baseUrl: string, p: number): Promise<string[]> {
     galleryCache.set(key, cached);
   }
   return cached;
+}
+
+/** Images already searched on AniList, without the expired ones. */
+export function getAniListCache(): AniListImageCache {
+  const cache = (Application.getState("anilistImages") as AniListImageCache | undefined) ?? {};
+  return Object.fromEntries(
+    Object.entries(cache).filter(([, entry]) => {
+      const ttl = entry.image ? ANILIST_CACHE_TTL.found : ANILIST_CACHE_TTL.missing;
+      return Date.now() - entry.savedAt < ttl;
+    }),
+  );
+}
+
+export function isAniListCacheEmpty(): boolean {
+  const cache = (Application.getState("anilistImages") as AniListImageCache | undefined) ?? {};
+  return Object.keys(cache).length === 0;
+}
+
+/** Only the newest entries are kept. */
+export function setAniListCache(cache: AniListImageCache): void {
+  const newest = Object.entries(cache)
+    .sort(([, a], [, b]) => b.savedAt - a.savedAt)
+    .slice(0, ANILIST_CACHE_MAX_ENTRIES);
+  Application.setState(Object.fromEntries(newest), "anilistImages");
 }

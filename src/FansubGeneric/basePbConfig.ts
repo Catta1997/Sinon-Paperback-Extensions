@@ -1,9 +1,22 @@
-import { ContentRating, type ExtensionInfo, SourceIntents } from "@paperback/types";
+import {
+  ContentRating,
+  type ExtensionInfo,
+  type SourceBadge,
+  SourceIntents,
+} from "@paperback/types";
+import {
+  ContentFormatBadge,
+  ContentSourceBadge,
+  ContentTranslationBadge,
+} from "@inkdex/extension-badges";
+
+/** Bump it when the shared implementation changes. */
+export const BASE_VERSION = "1.0.6";
 
 export const basePbConfig = {
   name: "",
   description: "",
-  version: "1.0.5",
+  version: BASE_VERSION,
   icon: "",
   language: "",
   capabilities: [
@@ -13,12 +26,10 @@ export const basePbConfig = {
     SourceIntents.CLOUDFLARE_BYPASS_PROVIDING,
   ],
   badges: [
-    {
-      label: "Italian 🇮🇹",
-      textColor: "#ffffff",
-      backgroundColor: "#28eac2",
-    },
-  ],
+    ContentFormatBadge.Manga,
+    ContentTranslationBadge.Good,
+    ContentSourceBadge.Scanlator,
+  ] as SourceBadge[],
   developers: [
     {
       name: "Catta1997",

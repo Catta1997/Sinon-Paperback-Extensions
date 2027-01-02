@@ -1,5 +1,6 @@
 import {
   ButtonRow,
+  closureSelector,
   Form,
   FormConfirmationError,
   InputRow,
@@ -14,7 +15,13 @@ import {
   type Cookie,
 } from "@paperback/types";
 import { SectionsOrder } from "paperback-sections";
-import { fixTable, loginManager, rateLimiter } from "../network";
+import {
+  fixTable,
+  isAniListCacheEmpty,
+  loginManager,
+  rateLimiter,
+  setAniListCache,
+} from "../network";
 import {
   discoverSection,
   filterKeys,
@@ -116,6 +123,33 @@ export function getAutoTableFix(): boolean {
 
 export function setAutoTableFix(value: boolean): void {
   Application.setState(value, "autoTableFix");
+}
+
+// AniList images, with the keys of the previous versions.
+
+export function getAniListImages(): boolean {
+  return (Application.getState("_characterImages") as boolean | undefined) ?? false;
+}
+
+export function setAniListImages(value: boolean): void {
+  Application.setState(value, "_characterImages");
+}
+
+export function getAniListFallback(): boolean {
+  return (Application.getState("_charactersFallback") as boolean | undefined) ?? false;
+}
+
+export function setAniListFallback(value: boolean): void {
+  Application.setState(value, "_charactersFallback");
+}
+
+/** Minimum similarity between a name and the one on AniList. */
+export function getAniListThreshold(): number {
+  return (Application.getState("_searchThreshold") as number | undefined) ?? 0.85;
+}
+
+export function setAniListThreshold(value: number): void {
+  Application.setState(value, "_searchThreshold");
 }
 
 export function getDefaultMetadata(favoriteID: string = ""): SearchMetadata {
@@ -347,6 +381,55 @@ export class SettingsForm extends Form {
       ),
       Section(
         {
+          id: "anilist_section",
+          header: "Character, Series and Artist Images",
+          footer: "All images are provided by AniList",
+        },
+        [
+          ToggleRow("anilist_images", {
+            title: "Character and Artist Images",
+            subtitle: "Fetch the images of characters, series and artists",
+            value: getAniListImages(),
+            onValueChange: closureSelector(this, "anilist_images", async (value: boolean) => {
+              setAniListImages(value);
+              this.reloadForm();
+            }),
+          }),
+          ToggleRow("anilist_fallback", {
+            title: "Fallback",
+            subtitle: "Search a character by name when it is not in the cast of the series",
+            value: getAniListFallback(),
+            isDisabled: !getAniListImages(),
+            onValueChange: closureSelector(this, "anilist_fallback", async (value: boolean) => {
+              setAniListFallback(value);
+              setAniListCache({});
+              this.reloadForm();
+            }),
+          }),
+          StepperRow("anilist_threshold", {
+            title: "Search Threshold",
+            subtitle: "Minimum similarity with the name on AniList",
+            value: getAniListThreshold(),
+            isDisabled: !getAniListImages(),
+            minValue: 0,
+            maxValue: 1,
+            stepValue: 0.01,
+            loopOver: false,
+            onValueChange: closureSelector(this, "anilist_threshold", async (value: number) => {
+              setAniListThreshold(value);
+              setAniListCache({});
+              this.reloadForm();
+            }),
+          }),
+          ButtonRow("anilist_clear_cache", {
+            title: "Clear Cached Images",
+            isDisabled: !getAniListImages() || isAniListCacheEmpty(),
+            onSelect: Application.Selector(this as SettingsForm, "handleClearCache"),
+          }),
+        ],
+      ),
+      Section(
+        {
           id: "default_value",
           header: "Default Search Filter",
         },
@@ -443,6 +526,18 @@ export class SettingsForm extends Form {
 
   async handleAutomaticTableFix(value: boolean): Promise<void> {
     setAutoTableFix(value);
+    this.reloadForm();
+  }
+
+  async handleClearCache(): Promise<void> {
+    throw new FormConfirmationError(
+      Application.Selector(this as SettingsForm, "handleClearCacheConfirm"),
+      "Do you want to clear images cache?",
+    );
+  }
+
+  async handleClearCacheConfirm(): Promise<void> {
+    setAniListCache({});
     this.reloadForm();
   }
 }

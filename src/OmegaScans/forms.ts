@@ -4,8 +4,7 @@ import {
   type SearchQuery,
   SelectSection,
 } from "@paperback/types";
-import type { OmegaScansSearchMetadata } from "./model";
-import { genres, types } from "./filters";
+import { genres, type OmegaScansSearchMetadata, types } from "./models";
 
 class OmegaScansAdvancedSearchForm extends AdvancedSearchForm {
   override getSearchQueryMetadata(): OmegaScansSearchMetadata {

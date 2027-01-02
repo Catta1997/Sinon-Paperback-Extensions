@@ -1,9 +1,16 @@
 import { ContentRating, type ExtensionInfo, SourceIntents } from "@paperback/types";
+import {
+  ContentFormatBadge,
+  ContentImageQualityBadge,
+  ContentSourceBadge,
+  ContentTranslationBadge,
+} from "@inkdex/extension-badges";
 
 export default {
   name: "OmegaScans",
-  description: "Extension that pulls content from Omegascans.org",
-  version: "1.0.0-alpha.4",
+  description: "Extension that pulls content from omegascans.org.",
+  version: "1.0.0-alpha.5",
+  language: "en",
   icon: "icon.png",
   contentRating: ContentRating.ADULT,
   capabilities: [
@@ -11,7 +18,13 @@ export default {
     SourceIntents.CHAPTER_PROVIDING,
     SourceIntents.DISCOVER_SECTION_PROVIDING,
   ],
-  badges: [],
+  badges: [
+    ContentTranslationBadge.Good,
+    ContentImageQualityBadge.Good,
+    ContentSourceBadge.Aggregator,
+    ContentFormatBadge.Webtoon,
+    ContentFormatBadge.WebNovel,
+  ],
   developers: [
     {
       name: "Catta1997",

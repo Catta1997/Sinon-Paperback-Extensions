@@ -208,3 +208,69 @@ export const filterKeys = [
 export type FilterKey = (typeof filterKeys)[number];
 
 export type SearchMetadata = BaseMetadata & Partial<Record<FilterKey, string[]>>;
+
+export const ANILIST_API = "https://graphql.anilist.co";
+
+/** Names searched in a single GraphQL query: a bigger query may be too complex for AniList. */
+export const ANILIST_BATCH_SIZE = 5;
+
+/** Names of each kind searched every time a gallery is opened: the others wait for the next one. */
+export const ANILIST_LIMITS = { series: 5, character: 10, artist: 5 };
+
+export type AniListKind = keyof typeof ANILIST_LIMITS;
+
+/** Field queried for each name: `$name` is replaced with the GraphQL variable. */
+export const ANILIST_FIELDS: Record<AniListKind, string> = {
+  series: `Page(perPage: 10) {
+    media(search: $name, sort: SEARCH_MATCH) {
+      title { romaji english }
+      coverImage { large }
+      characters(perPage: 50, sort: [ROLE, RELEVANCE, FAVOURITES_DESC]) {
+        nodes { name { full alternative } image { large } }
+      }
+    }
+  }`,
+  character: `Page(perPage: 5) {
+    characters(search: $name, sort: SEARCH_MATCH) { name { full alternative } image { large } }
+  }`,
+  artist: `Page(perPage: 5) {
+    staff(search: $name, sort: SEARCH_MATCH) {
+      name { full alternative }
+      image { large }
+      primaryOccupations
+    }
+  }`,
+};
+
+export type AniListLookup = { kind: AniListKind; name: string };
+
+type AniListImage = { large?: string | null } | null;
+
+export type AniListPerson = {
+  name?: { full?: string | null; alternative?: (string | null)[] } | null;
+  image?: AniListImage;
+  primaryOccupations?: string[];
+};
+
+export type AniListMedia = {
+  title?: { romaji?: string | null; english?: string | null } | null;
+  coverImage?: AniListImage;
+  characters?: { nodes?: AniListPerson[] } | null;
+};
+
+/** One alias per name: an alias is `null` when AniList could not answer it. */
+export type AniListResponse = {
+  data?: Record<
+    string,
+    { media?: AniListMedia[]; characters?: AniListPerson[]; staff?: AniListPerson[] } | null
+  > | null;
+};
+
+/** An image and the names it can be matched with. */
+export type ImageCandidate = { image: string; names: (string | null | undefined)[] };
+
+/** `kind:name` -> image url, empty when AniList has no match. */
+export type AniListImageCache = Record<string, { image: string; savedAt: number }>;
+
+export const ANILIST_CACHE_TTL = { found: 30 * 86_400_000, missing: 2 * 86_400_000 };
+export const ANILIST_CACHE_MAX_ENTRIES = 2000;
